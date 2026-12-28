@@ -48,21 +48,34 @@ const Engine = (() => {
   }
   /** rows: 문자열 2차원 배열. hint: 시트명·파일명 */
   function tableToRecords(rows, hint = '') {
-    const out = []; let map = null, cur = {}, last = {}, pre = hint, ctx = {};
+    const out = []; let map = null, cur = {}, last = {}, pre = hint, ctx = {}, paged = false;
     const note = s => { const m = /(\d)\s*학년\s*(\d{1,2})\s*반/.exec(s); if (m) ctx = { grade: m[1], cls: m[2] }; };
     note(hint);
+    // 앞쪽 끝과 뒤쪽 처음의 공백은 원문 그대로 살려서 잇는다
+    const join = (rec, more, r) => {
+      const add = String(more).replace(/\r\n?/g, '\n');
+      rec.text = (rec.text + rec.tail + (rec.area === '독서' && /[)）]\s*$/.test(rec.text) && !/^\s*,/.test(add) ? '\n' : '') + add).trim();
+      rec.tail = /\s*$/.exec(add)[0]; rec.where = rec.where.replace(/행.*$/, '') + `·${r + 1}행`;
+    };
     rows.forEach((raw, r) => {
       const row = raw.map(c => String(c ?? '').replace(/\r\n?/g, '\n').trim());
       if (!row.some(Boolean)) return;
       const h = headerMap(row);
-      if (h) { map = h; return; }
+      if (h) { paged = !!map && JSON.stringify(h) === JSON.stringify(map); map = h; return; }
       if (!map || (row.filter(Boolean).length === 1 && row.find(Boolean).length < 60 && (areaOf(row.find(Boolean)) || /학년\s*\d+\s*반/.test(row.find(Boolean))) && !map.texts.some(t => row[t.i]))) {
-        const s = row.join(' '); note(s); if (areaOf(s)) pre = s; return;
+        const s = row.join(' '); note(s); if (areaOf(s)) { pre = s; paged = false; } return;
       }
       const id = {}; let has = false;
       for (const k in map.ids) { id[k] = row[map.ids[k]] || ''; if (id[k]) has = true; }
       if (id.clsno) { const m = /(\d+)\s*[\/\-반]\s*(\d+)/.exec(id.clsno); if (m) { id.cls = m[1]; id.no = m[2]; } }
       if (id.sid) { const m = /^(\d)(\d{2})(\d{2})$/.exec(id.sid); if (m) { id.grade = m[1]; id.cls = String(+m[2]); id.no = String(+m[3]); } }
+      // 나이스 내려받기 양식: 쪽이 바뀌면 머리글이 되풀이되고, 나뉜 글의 나머지가 같은 번호로 이어진다
+      const newPage = paged; if (has || map.texts.some(t => row[t.i])) paged = false;
+      const sameWho = (id.no || id.name) && (!id.no || id.no === cur.no) && (!id.name || squash(id.name) === cur.name);
+      if (newPage && sameWho && Object.keys(id).every(k => !id[k] || k === 'name' || id[k] === cur[k])) {
+        const ts = map.texts.filter(t => row[t.i]);
+        if (ts.length && ts.every(t => last[t.i] && (last[t.i].area !== '독서' || !/[)）]\s*$/.test(last[t.i].text)))) { ts.forEach(t => join(last[t.i], raw[t.i], r)); return; }
+      }
       const newStudent = (id.name && squash(id.name) !== cur.name) || (id.no && id.no !== cur.no);
       if (newStudent) { cur = { grade: cur.grade, cls: cur.cls, term: cur.term, subject: cur.subject }; last = {}; }
       for (const k of ['grade', 'cls', 'no', 'term', 'subject', 'zone']) if (id[k]) cur[k] = id[k];
@@ -70,7 +83,7 @@ const Engine = (() => {
       map.texts.forEach(t => {
         const v = row[t.i] || '';
         if (!has) { // 쪽이 나뉘어 이어지는 줄
-          if (v && last[t.i]) last[t.i].text += (last[t.i].area === '독서' ? '\n' : '') + v;
+          if (v && last[t.i]) join(last[t.i], raw[t.i], r);
           return;
         }
         const area = areaOf(pre) === '자유학기' ? '자유학기' : areaOf(cur.zone) || t.area || areaOf(pre) || ('subject' in map.ids ? '세특' : '기타');
@@ -78,12 +91,14 @@ const Engine = (() => {
         if (area === '세특' && !('subject' in map.ids)) {
           const re = /(?:^|\n)[ \t]*(?:\(\s*([12])\s*학기\s*\)[ \t]*)?([가-힣A-Za-zⅠⅡ0-9·, ]{1,24}(?:\([가-힣 ]{1,8}\))?)[ \t]*[:：][ \t]*/g, ms = [...v.matchAll(re)];
           if (ms.length && !v.slice(0, ms[0].index).trim()) {
-            ms.forEach((m, i) => out.push({ grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: m[1] || '', subject: m[2].trim(), area, text: v.slice(m.index + m[0].length, ms[i + 1]?.index).trim(), where: `${r + 1}행`, exact: true }));
+            ms.forEach((m, i) => out.push({ grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: m[1] || '', subject: m[2].trim(), area, text: v.slice(m.index + m[0].length, ms[i + 1]?.index).trim(), where: `${r + 1}행`, exact: true, tail: i === ms.length - 1 ? /\s*$/.exec(String(raw[t.i] ?? ''))[0] : '' }));
             last[t.i] = out.at(-1); return;
           }
         }
         const rec = { grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: cur.term || '',
-          subject: ['세특', '독서'].includes(area) ? cur.subject || '' : '', area, text: v, where: `${r + 1}행`, exact: true };
+          subject: ['세특', '독서'].includes(area) ? cur.subject || '' : '', area, text: v, where: `${r + 1}행`, exact: true, tail: /\s*$/.exec(String(raw[t.i] ?? '').replace(/\r\n?/g, '\n'))[0] };
+        // 과년도 자료: 기록의 학년과 지금 학급의 학년이 다르다
+        if (ctx.grade && !('cls' in map.ids) && !('clsno' in map.ids) && !('sid' in map.ids)) rec.hr = ctx.grade;
         out.push(rec); last[t.i] = rec;
       });
     });
@@ -256,7 +271,7 @@ const Engine = (() => {
       const seen = new Set();
       for (const b of books) {
         if (!b.title || !b.author) add(b.start, b.end, 'error', '독서 입력 형식', '도서명 또는 저자가 빠졌습니다.', '기재요령 독서활동상황');
-        if (/^(월간|주간|계간)|저널$|매거진|잡지|신문$|과학동아|뉴턴\s?\d|내셔널\s?지오그래픽/.test(b.title)) add(b.start, b.end, 'error', '정기간행물 의심', 'ISSN으로 등재된 정기간행물은 입력할 수 없습니다.', '기재요령 독서활동상황');
+        if (/^(월간|주간|계간)|저널$|매거진|잡지|신문$|과학동아|뉴턴\s?\d|내셔널\s?지오그래픽/.test(b.title)) add(b.start, b.end, /신문$/.test(b.title) ? 'warn' : 'error', '정기간행물 의심', 'ISSN으로 등재된 정기간행물은 입력할 수 없습니다.', '기재요령 독서활동상황');
         const k = normT(b.title); if (seen.has(k)) add(b.start, b.end, 'info', '같은 칸에 중복된 도서', '같은 도서가 두 번 적혀 있습니다.'); seen.add(k);
       }
       return f.sort((a, b) => a.start - b.start);
@@ -283,7 +298,7 @@ const Engine = (() => {
     if (fmt.english) for (const m of T.matchAll(/[A-Za-z][A-Za-z.&'-]*[A-Za-z]/g)) if (!isAllowed(m.index, m.index + m[0].length) && !f.some(x => x.start <= m.index && x.end >= m.index + m[0].length)) add(m.index, m.index + m[0].length, 'info', '영문 표기', '한글 입력이 원칙입니다. 부득이한 경우(고유명사·단위 등)인지 확인하세요.', '기재요령 문자 입력 원칙');
     return f.sort((a, b) => a.start - b.start);
   }
-  const who = r => [r.grade, r.cls, r.no, r.name].join('|');
+  const who = r => [r.grade, r.cls, r.no, r.name].join('|'), person = r => [r.hr || r.grade, r.cls, r.no, r.name].join('|');
   function checkAll(records, cfg) {
     const roster = [...new Set(records.map(r => r.name).filter(n => n && n.length >= 3))];
     const ctx = { compiled: compile(cfg.rules, cfg.school), limits: cfg.limits, fmt: cfg.format, allow: (cfg.school.allow || []).filter(Boolean), roster };
@@ -308,7 +323,7 @@ const Engine = (() => {
         const k = x.s.replace(/[^가-힣0-9a-z]/gi, ''); if (k.length < 25) continue;
         g.has(k) ? g.get(k).push([r, x]) : g.set(k, [[r, x]]);
       }
-      for (const v of g.values()) { const n = new Set(v.map(([r]) => who(r))).size; if (n > 1) v.forEach(([r, x]) => r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `${n}명에게 같은 문장이 있습니다.`, basis: '' })); }
+      for (const v of g.values()) { const n = new Set(v.map(([r]) => person(r))).size; if (n > 1) v.forEach(([r, x]) => r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `${n}명에게 같은 문장이 있습니다.`, basis: '' })); }
     }
     return records;
   }
@@ -318,6 +333,6 @@ const Engine = (() => {
     for (const x of findings.filter(x => x.fix !== undefined && x.end > x.start).sort((a, b) => b.start - a.start)) if (x.end <= end) { t = t.slice(0, x.start) + x.fix + t.slice(x.end); end = x.start; }
     return t.trim();
   }
-  return { applyFixes, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, linesToBooks, rawMatch, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
+  return { applyFixes, person, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, linesToBooks, rawMatch, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

@@ -203,7 +203,9 @@ function drawBooks() {
 }
 
 /* ---------- 화면 ---------- */
-const label = r => { const n = $('mask').checked ? E.maskName(r.name) : r.name; return [r.grade && r.cls ? `${r.grade}-${r.cls}` : '', r.no && `${r.no}번`, n].filter(Boolean).join(' ') || r.where; };
+// 과년도 자료는 지금 학급으로 표시하고, 어느 학년 기록인지는 따로 적는다
+const past = r => r.hr && r.grade && r.hr !== r.grade ? `${r.grade}학년` : '', when = r => [past(r), r.term && `${r.term.replace(/학기/, '')}학기`].filter(Boolean).join(' ');
+const label = r => { const n = $('mask').checked ? E.maskName(r.name) : r.name; return [r.grade && r.cls ? `${r.hr || r.grade}-${r.cls}` : '', r.no && `${r.no}번`, n].filter(Boolean).join(' ') || r.where; };
 const visF = r => r.findings.filter(f => on.has(f.sev) && (!ckFilter || Checklist.hits(ckFilter, r, f)) && (!$('fname').value || f.name === $('fname').value));
 const hideNames = s => { if (!$('mask').checked) return s; for (const n of new Set(all().map(r => r.name))) if (n && n.length > 2) s = s.replaceAll(n, E.maskName(n)); return s; };
 function paint(r, fs) {
@@ -217,7 +219,7 @@ const sugHtml = (sug, start, key) => (sug || []).map((s, i) => `<div class="sug"
 const fk = f => f.name + '|' + f.q + (f.ck ? '|' + f.msg : '');
 function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
-  return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${r.term ? ` · ${h(r.term.replace(/학기/, ''))}학기` : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
+  return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${when(r) ? ' · ' + h(when(r)) : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
   <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
   <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">띄어쓰기·용어 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
@@ -290,7 +292,7 @@ $('wipe').onclick = () => { wipe(); toast('올린 자료를 모두 지웠습니�
 let idle = Date.now(); for (const ev of ['pointerdown', 'keydown', 'scroll', 'pointermove']) addEventListener(ev, () => idle = Date.now(), { passive: true }); setInterval(() => { if (files.length && Date.now() - idle > 18e5) { wipe(); toast('30분 동안 사용하지 않아 자료를 지웠습니다.'); } }, 3e4);
 $('print').onclick = () => { shown = 1e9; draw(); print(); shown = 40; draw(); };
 const sheet = (wb, name, head, rows, w) => { const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(r => r.map(x => String(x ?? '').slice(0, 32000)))]); ws['!cols'] = w.map(wch => ({ wch })); ws['!autofilter'] = { ref: ws['!ref'] }; XLSX.utils.book_append_sheet(wb, ws, name); };
-const idCols = r => [r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name], ID = ['학년', '반', '번호', '성명'], IW = [5, 5, 5, 8];
+const idCols = r => [r.hr || r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name], ID = ['학년', '반', '번호', '성명'], IW = [5, 5, 5, 8];
 function bookRows() {
   const o = []; for (const r of all()) for (const f of r.findings) if (f.isbn && !r.done.has(fk(f))) { const [s, ...more] = f.sug; o.push([...idCols(r), r.subject, f.name, f.q, s ? cite(s) : '', s?.title, s?.author, s?.publisher, s?.isbn, more.map(cite).join(' / '), f.msg, r.file, r.where]); } return o; }
 const bookSheet = wb => sheet(wb, '도서 수정', [...ID, '과목', '결과', '지금 적힌 책', '바꿀 표기(확인 후 사용)', '원래 도서명', '원래 저자', '출판사', 'ISBN', '비슷한 다른 책', '설명', '파일', '위치'], bookRows(), [...IW, 12, 12, 34, 34, 28, 18, 14, 16, 34, 44, 18, 12]);
@@ -300,7 +302,7 @@ $('xls').onclick = () => {
   sheet(wb, '수정할 항목', [...ID, '영역', '과목', '구분', '점검 항목', '고칠 부분', '이렇게 바꾸기', '설명', '근거', '파일', '위치'], rows, [...IW, 22, 14, 13, 16, 38, 34, 48, 30, 18, 12]);
   bookSheet(wb);
   if (cfg.school.checklist.length) sheet(wb, '학교 체크리스트', ['항목', '영역', '점검 방법', '기준', '결과', '직접 확인함'], ckItems().map(it => { const z = ckState(it); return [it.text, it.area ? E.AREA_NAME[it.area] : '전체', Checklist.TYPES[it.type], it.value, z.label + (z.note ? ` (${z.note})` : ''), it.type === 'manual' && ckDone.has(it.id) ? 'O' : '']; }), [60, 22, 18, 24, 34, 12]);
-  sheet(wb, '고친 글', [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], rs.filter(r => r.text !== r.orig).map(r => [...idCols(r), E.AREA_NAME[r.area], r.subject, r.term, r.text, r.orig, E.bytes(r.text)]), [...IW, 22, 14, 6, 80, 80, 8]);
+  sheet(wb, '고친 글', [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], rs.filter(r => r.text !== r.orig).map(r => [...idCols(r), E.AREA_NAME[r.area], r.subject, past(r) ? when(r) : r.term, r.text, r.orig, E.bytes(r.text)]), [...IW, 22, 14, 6, 80, 80, 8]);
   XLSX.writeFile(wb, '생기부 수정할 항목.xlsx'); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
 };
 $('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); const wb = XLSX.utils.book_new(); bookSheet(wb); XLSX.writeFile(wb, '도서 수정 목록.xlsx'); };
@@ -314,7 +316,7 @@ function ckState(it) {
   if (it.type === 'link' ? !nm.length : !it.value) return { label: '점검할 기준이 비어 있음', cls: 'chk' };
   if (it.type === 'link' && nm.every(n => cfg.rules.some(r => r.name === n && r.on === false))) return { label: '연결된 점검항목이 꺼져 있음', cls: 'chk' };
   if (it.type === 'link' && it.value.trim() === '독서·ISBN' ? !rs.some(r => r.area === '독서') : !rs.length) return { label: '올린 자료에 해당 기록 없음', cls: 'chk' };
-  let n = 0; const who = new Set(); for (const r of all()) { const k = r.findings.filter(f => Checklist.hits(it, r, f)).length; if (k) { n += k; who.add([r.grade, r.cls, r.no, r.name].join('|')); } }
+  let n = 0; const who = new Set(); for (const r of all()) { const k = r.findings.filter(f => Checklist.hits(it, r, f)).length; if (k) { n += k; who.add(E.person(r)); } }
   const blind = ['max', 'min'].includes(it.type) || it.value.split(',').some(x => EXACT.includes(x.trim())) ? rs.filter(r => !r.exact).length : 0;
   return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : blind === rs.length && blind ? '확인하지 못함' : '걸린 것 없음', cls: n ? 'bad' : blind ? 'chk' : 'ok', n, note: blind ? 'PDF·그림은 글자수·띄어쓰기를 볼 수 없음' : '' };
 }
