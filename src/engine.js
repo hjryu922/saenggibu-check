@@ -31,7 +31,7 @@ const Engine = (() => {
     return null;
   }
   const ID_COL = { 학년: 'grade', 반: 'cls', 번호: 'no', 번: 'no', 성명: 'name', 이름: 'name', 학생명: 'name', 학생성명: 'name', 학기: 'term',
-    과목: 'subject', 과목명: 'subject', 교과목: 'subject', '과목(영역)': 'subject', '교과(과목)': 'subject', 영역: 'zone', 활동영역: 'zone', 구분: 'zone', '과목또는영역': 'subject', '반/번호': 'clsno', 반번호: 'clsno', 학번: 'sid' };
+    과목: 'subject', 과목명: 'subject', 교과목: 'subject', '과목(영역)': 'subject', '교과(과목)': 'subject', 영역: 'zone', 활동영역: 'zone', 구분: 'zone', '과목또는영역': 'subject', '반/번호': 'clsno', 반번호: 'clsno', 학번: 'sid', 학년도: 'year', '학년(학기)': 'gterm' };
   function headerMap(row) {
     const ids = {}, texts = [];
     row.forEach((c, i) => {
@@ -39,7 +39,7 @@ const Engine = (() => {
       if (!t || t.length > 25) return;
       if (ID_COL[t]) { if (!(ID_COL[t] in ids)) ids[ID_COL[t]] = i; return; }
       const a = areaOf(t);
-      if (/시간|일자|날짜|이수|누계|등급|점수/.test(t)) return;
+      if (/시간|일자|날짜|연월일|기관|이수|누계|등급|점수/.test(t)) return;
       if (/^(특기사항|내용|활동내용|종합의견|기재내용|특기사항내용)$/.test(t)) texts.push({ i, area: a });
       else if (a && !/명$|부서/.test(t)) texts.push({ i, area: a });
       else if (/^(수상명|자격증명|명칭)/.test(t)) texts.push({ i, area: a });
@@ -48,41 +48,53 @@ const Engine = (() => {
   }
   /** rows: 문자열 2차원 배열. hint: 시트명·파일명 */
   function tableToRecords(rows, hint = '') {
-    const out = []; let map = null, cur = {}, last = {}, pre = hint, ctx = {}, paged = false;
+    const out = []; let map = null, cur = {}, last = {}, pre = hint, ctx = {}, paged = false, pend = null, cols = [], att = null;
+    const heads = [], CARRY = ['grade', 'cls', 'no', 'term', 'subject', 'zone', 'year'];
     const note = s => { const m = /(\d)\s*학년\s*(\d{1,2})\s*반/.exec(s); if (m) ctx = { grade: m[1], cls: m[2] }; };
     note(hint);
     // 앞쪽 끝과 뒤쪽 처음의 공백은 원문 그대로 살려서 잇는다
     const join = (rec, more, r) => {
-      const add = String(more).replace(/\r\n?/g, '\n');
-      rec.text = (rec.text + rec.tail + (rec.area === '독서' && /[)）]\s*$/.test(rec.text) && !/^\s*,/.test(add) ? '\n' : '') + add).trim();
+      const add = String(more).replace(/\r\n?/g, '\n'), c = rec.col;
+      const before = rec.text && rec.text + rec.tail + ((rec.area === '독서' && /[)）]\s*$/.test(rec.text) && !/^\s*,/.test(add)) || (rec.hope && !rec.text.includes('\n')) ? '\n' : ''), lead = before ? 0 : /^\s*/.exec(add)[0].length;
+      rec.text = (before + add.slice(lead)).trimEnd(); rec.parts.push({ r, c, at: before.length, cs: lead, len: Math.max(0, rec.text.length - before.length) });
       rec.tail = /\s*$/.exec(add)[0]; rec.where = rec.where.replace(/행.*$/, '') + `·${r + 1}행`;
     };
     rows.forEach((raw, r) => {
       const row = raw.map(c => String(c ?? '').replace(/\r\n?/g, '\n').trim());
       if (!row.some(Boolean)) return;
-      const h = headerMap(row);
+      if (row.includes('/') && row.filter(Boolean).length <= 5 && row.filter(c => /^\d+$/.test(c)).length >= 2) return; // 쪽 번호 줄
+      let h = headerMap(row);
+      // 머리글이 두 줄인 서식(창의적 체험활동): 윗줄의 번호·성명과 아랫줄의 영역·특기사항을 합친다
+      if (!h) { const ids = {}; row.forEach((c, i) => { const k = ID_COL[squash(c)]; if (k && !(k in ids)) ids[k] = i; }); if (Object.keys(ids).length > 1) { pend = { ids, row }; heads.push(r); return; } }
+      if (h) { heads.push(r); if (pend) h.ids = { ...pend.ids, ...h.ids }; cols = row.map((c, i) => squash(c) || squash(pend?.row[i])); pend = null; att = null; }
+      else if (map && !att && row.filter(c => /^(질병|미인정|무단|기타|출석인정)$/.test(squash(c))).length > 2) { let top = ''; att = []; cols.forEach((c, i) => { if (/^(결석|지각|조퇴|결과)/.test(c)) top = c.slice(0, 2); else if (c && !row[i]) top = ''; if (top && row[i]) att.push({ i, top, sub: squash(row[i]) }); }); heads.push(r); return; }
       if (h) { paged = !!map && JSON.stringify(h) === JSON.stringify(map); map = h; return; }
-      if (!map || (row.filter(Boolean).length === 1 && row.find(Boolean).length < 60 && (areaOf(row.find(Boolean)) || /학년\s*\d+\s*반/.test(row.find(Boolean))) && !map.texts.some(t => row[t.i]))) {
+      if (!map || (row.filter(Boolean).length === 1 && row.find(Boolean).length < 60 && (areaOf(row.find(Boolean)) || /학년\s*\d*\s*반$/.test(row.find(Boolean))) && !map.texts.some(t => row[t.i]))) {
         const s = row.join(' '); note(s); if (areaOf(s)) { pre = s; paged = false; } return;
       }
       const id = {}; let has = false;
       for (const k in map.ids) { id[k] = row[map.ids[k]] || ''; if (id[k]) has = true; }
+      if ('gterm' in map.ids) { const i = map.ids.gterm, d = s => s.match(/\d/g) || [], a = d(id.gterm), b = cols[i + 1] ? [] : d(row[i + 1] || ''); delete id.gterm; id.grade = a[0] || ''; id.term = a[1] || b[0] || ''; if (b[0]) has = true; }
       if (id.clsno) { const m = /(\d+)\s*[\/\-반]\s*(\d+)/.exec(id.clsno); if (m) { id.cls = m[1]; id.no = m[2]; } }
       if (id.sid) { const m = /^(\d)(\d{2})(\d{2})$/.exec(id.sid); if (m) { id.grade = m[1]; id.cls = String(+m[2]); id.no = String(+m[3]); } }
       // 나이스 내려받기 양식: 쪽이 바뀌면 머리글이 되풀이되고, 나뉜 글의 나머지가 같은 번호로 이어진다
       const newPage = paged; if (has || map.texts.some(t => row[t.i])) paged = false;
       const sameWho = (id.no || id.name) && (!id.no || id.no === cur.no) && (!id.name || squash(id.name) === cur.name);
       if (newPage && sameWho && Object.keys(id).every(k => !id[k] || k === 'name' || id[k] === cur[k])) {
-        const ts = map.texts.filter(t => row[t.i]);
-        if (ts.length && ts.every(t => last[t.i] && (last[t.i].area !== '독서' || !/[)）]\s*$/.test(last[t.i].text)))) { ts.forEach(t => join(last[t.i], raw[t.i], r)); return; }
+        const ts = map.texts.filter(t => row[t.i]), l0 = last[map.texts[0].i];
+        if (l0 && !ts.length && l0.text && !['봉사', '수상', '출결', '독서'].includes(l0.area)) return; // 나뉜 글의 나머지가 다음 줄에 있는 경우
+        if (ts.length && ts.every(t => last[t.i] && !['봉사', '수상', '출결'].includes(last[t.i].area) && (last[t.i].area !== '독서' || !/[)）]\s*$/.test(last[t.i].text)))) { ts.forEach(t => join(last[t.i], raw[t.i], r)); return; }
       }
       const newStudent = (id.name && squash(id.name) !== cur.name) || (id.no && id.no !== cur.no);
-      if (newStudent) { cur = { grade: cur.grade, cls: cur.cls, term: cur.term, subject: cur.subject }; last = {}; }
-      for (const k of ['grade', 'cls', 'no', 'term', 'subject', 'zone']) if (id[k]) cur[k] = id[k];
+      if (newStudent) { cur = { grade: cur.grade, cls: cur.cls, term: cur.term, subject: cur.subject, year: cur.year }; last = {}; }
+      for (const k of CARRY) if (id[k]) cur[k] = id[k];
       if (id.name) cur.name = squash(id.name);
       map.texts.forEach(t => {
-        const v = row[t.i] || '';
-        if (!has) { // 쪽이 나뉘어 이어지는 줄
+        let v = row[t.i] || '', hope = false, col = t.i, src = String(raw[t.i] ?? '').replace(/\r\n?/g, '\n');
+        // 진로활동의 '희망분야' 칸: 이름표 오른쪽에 값이 있다
+        if (squash(v) === '희망분야') { const i = row.findIndex((c, i) => i > t.i && c); hope = true; col = i < 0 ? t.i : i; v = `희망분야: ${row[i] || ''}`.trim(); }
+        else if (/^희망분야\s*[:：]/.test(v)) hope = true;
+        if (!has && !(cols[t.i] && row.some((c, i) => c && i !== t.i && !map.ids[cols[i]] && /^(일자|장소|시간|수상|등급)/.test(cols[i] || '')))) { // 쪽이 나뉘어 이어지는 줄
           if (v && last[t.i]) join(last[t.i], raw[t.i], r);
           return;
         }
@@ -91,18 +103,22 @@ const Engine = (() => {
         if (area === '세특' && !('subject' in map.ids)) {
           const re = /(?:^|\n)[ \t]*(?:\(\s*([12])\s*학기\s*\)[ \t]*)?([가-힣A-Za-zⅠⅡ0-9·, ]{1,24}(?:\([가-힣 ]{1,8}\))?)[ \t]*[:：][ \t]*/g, ms = [...v.matchAll(re)];
           if (ms.length && !v.slice(0, ms[0].index).trim()) {
-            ms.forEach((m, i) => out.push({ grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: m[1] || '', subject: m[2].trim(), area, text: v.slice(m.index + m[0].length, ms[i + 1]?.index).trim(), where: `${r + 1}행`, exact: true, tail: i === ms.length - 1 ? /\s*$/.exec(String(raw[t.i] ?? ''))[0] : '' }));
+            ms.forEach((m, i) => out.push({ grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: m[1] || '', subject: m[2].trim(), area, text: v.slice(m.index + m[0].length, ms[i + 1]?.index).trim(), where: `${r + 1}행`, exact: true, col, parts: [], tail: i === ms.length - 1 ? /\s*$/.exec(String(raw[t.i] ?? ''))[0] : '' }));
+            const lead = src.length - src.trimStart().length; ms.forEach((m, i) => { const x = out[out.length - ms.length + i], st = m.index + m[0].length, body = v.slice(st, ms[i + 1]?.index); x.parts.push({ r, c: col, at: 0, cs: lead + st + body.length - body.trimStart().length, len: x.text.length }); });
             last[t.i] = out.at(-1); return;
           }
         }
         const rec = { grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: cur.term || '',
-          subject: ['세특', '독서'].includes(area) ? cur.subject || '' : '', area, text: v, where: `${r + 1}행`, exact: true, tail: /\s*$/.exec(String(raw[t.i] ?? '').replace(/\r\n?/g, '\n'))[0] };
+          subject: ['세특', '독서'].includes(area) ? cur.subject || '' : '', area, text: v, where: `${r + 1}행`, exact: true, tail: /\s*$/.exec(String(raw[t.i] ?? '').replace(/\r\n?/g, '\n'))[0], col: t.i, year: cur.year || '', hope,
+          parts: [hope && col !== t.i ? { r, c: col, at: 6, cs: 0, len: Math.max(0, v.length - 6) } : { r, c: t.i, at: 0, cs: src.length - src.trimStart().length, len: hope && col === t.i && squash(src) === '희망분야' ? 0 : v.length }] };
+        if (!v && !rec.no && !rec.name) return;
+        if (['출결', '수상', '봉사', '자율·자치', '동아리', '진로'].includes(area)) { rec.raw = {}; cols.forEach((c, i) => { if (c && row[i] && !ID_COL[c] && i !== t.i) rec.raw[c] = row[i]; }); if (att) rec.att = att.map(a => ({ top: a.top, sub: a.sub, v: row[a.i] })); }
         // 과년도 자료: 기록의 학년과 지금 학급의 학년이 다르다
         if (ctx.grade && !('cls' in map.ids) && !('clsno' in map.ids) && !('sid' in map.ids)) rec.hr = ctx.grade;
         out.push(rec); last[t.i] = rec;
       });
     });
-    return out;
+    out.heads = heads; return out;
   }
   /** 표가 없는 문서(PDF·줄글): 영역 제목을 기준으로 나눈다. */
   function linesToRecords(lines) {
@@ -237,6 +253,14 @@ const Engine = (() => {
   function checkRecord(rec, ctx) {
     const { compiled, limits, fmt, allow, roster } = ctx, f = [], T = rec.text;
     const add = (start, end, sev, name, msg, basis, fix) => f.push({ start, end, sev, name, msg, basis: basis || '', fix, q: T.slice(start, end) });
+    if (rec.att) {
+      const n = k => rec.att.filter(k).reduce((s, x) => s + (+x.v || 0), 0), all = n(() => 1), etc = n(x => x.top === '결석' && x.sub === '기타'), gg = T.indexOf('개근');
+      if (gg >= 0 && all) add(gg, gg + 2, 'error', '출결 확인', '결석·지각·조퇴·결과가 있는데 ‘개근’으로 적혀 있습니다.');
+      if (etc && !T.trim()) add(0, 0, 'warn', '출결 확인', `기타결석 ${etc}일의 사유가 비어 있습니다.`);
+      else if (!T.trim()) for (const s of new Set(rec.att.map(x => x.sub))) { const d = n(x => x.top === '결석' && x.sub === s); if (d >= 5) add(0, 0, 'warn', '출결 확인', `${s} 결석이 ${d}일입니다. 5일 이상 이어서 결석했다면 사유를 적었는지 확인하세요.`); }
+    }
+    if (!T.trim() && ['출결', '수상', '봉사'].includes(rec.area)) return f;
+    if (rec.hope) { const i = T.indexOf('\n'), l = i < 0 ? T : T.slice(0, i); if (/[:：]\s*$/.test(l)) add(0, 0, 'warn', '희망분야 미입력', '희망분야가 비어 있습니다. 정해지지 않았으면 ‘진로탐색 중임.’인지 확인하세요.'); if ((i < 0 || !T.slice(i).trim()) && fmt.empty) add(0, 0, 'info', '미입력', '진로활동 특기사항이 비어 있습니다. 입력 대상인지 확인하세요.'); }
     if (!T.trim()) { if (fmt.empty) add(0, 0, 'info', '미입력', '내용이 비어 있습니다. 입력 대상인지 확인하세요.'); return f; }
     const allowed = []; for (const w of allow) { let i = -1; while ((i = T.indexOf(w, i + 1)) >= 0) allowed.push([i, i + w.length]); }
     const isAllowed = (a, b) => allowed.some(([x, y]) => x <= a && y >= b);
@@ -255,7 +279,7 @@ const Engine = (() => {
     }
     // 글자수: 원문 셀을 그대로 읽은 경우에만 계산
     const lim = limits[limKey(rec)];
-    rec.bytes = bytes(T);
+    rec.bytes = bytes(rec.hope ? T.replace(/^[^\n]*\n?/, '') : T); // 희망분야는 특기사항과 다른 칸
     if (rec.exact && lim && rec.bytes > lim * 3) add(0, 0, 'error', '글자수 초과', `${rec.bytes.toLocaleString()}Byte / 최대 ${(lim * 3).toLocaleString()}Byte (${lim}자)`, '기재요령 영역별 입력 가능 최대 글자수');
     // 다른 학생 이름
     if (rec.area !== '독서') for (const n of roster) {
@@ -276,9 +300,12 @@ const Engine = (() => {
       }
       return f.sort((a, b) => a.start - b.start);
     }
+    if (rec.area === '봉사' && fmt.spacing) for (const [a, b] of [['리더쉽', '리더십'], ['캠패인', '캠페인']]) { const i = T.indexOf(a); if (i >= 0) add(i, i + a.length, 'warn', '외래어 표기', `표준 표기는 ‘${b}’입니다.`, '', b); }
+    if (rec.area === '봉사' && fmt.spacing && rec.exact) for (const m of T.matchAll(/ {2,}/g)) add(m.index, m.index + m[0].length, 'info', '띄어쓰기 중복', '공백이 두 칸 이상입니다.', '', ' ');
     if (['수상', '자격증', '학적', '봉사', '출결'].includes(rec.area)) return f.sort((a, b) => a.start - b.start);
+    if (fmt.ending) for (const m of T.matchAll(/(지도|안내|격려|독려|교육)(함|하였음|했음)(?=[.\s,]|$)/g)) if (m[1] === '지도' || /(록|게) $/.test(T.slice(0, m.index))) add(m.index, m.index + m[0].length, 'warn', '교사 입장의 서술', '교사가 한 일로 읽힐 수 있습니다. 학생이 한 활동으로 바꿔 쓰는지 확인하세요.');
     if (fmt.ending) for (const x of sentences(T)) {
-      const core = x.s.replace(/[.!?\s"'”’」』)\]]+$/, ''); if (core.length < 6) continue;
+      const core = x.s.replace(/[.!?\s"'”’」』)\]]+$/, ''); if (core.length < 6 || (rec.hope && x.start === 0)) continue;
       const e = core.at(-1), j = jong(e), pos = x.start + core.length;
       if (/[다요까죠]$/.test(core)) add(Math.max(x.start, pos - 4), pos, 'warn', '문장 종결', '명사형 어미(~함, ~임, ~음)로 끝나지 않습니다.', '기재요령 서술형 항목 입력');
       else if (j >= 0 && ![16, 10].includes(j) && rec.exact) add(Math.max(x.start, pos - 4), pos, 'info', '문장 종결', '명사형 어미로 끝나는지 확인하세요.', '기재요령 서술형 항목 입력');
@@ -286,6 +313,8 @@ const Engine = (() => {
     }
     if (fmt.spacing && rec.exact) {
       for (const m of T.matchAll(/ {2,}/g)) add(m.index, m.index + m[0].length, 'info', '띄어쓰기 중복', '공백이 두 칸 이상입니다.', '', ' ');
+      for (const m of T.matchAll(/([가-힣]*[가-힣])( )(함|됨)(?=[.\s,]|$)/g)) if (m[1].length === 2 && !/[을를이가은는도만고게지록히로에와과야서써면아어여]$|^(모두|함께|매우|아주|가장|항상|역할|최선|노력|열심|스스|많이|조금|자주|다시|먼저)$/.test(m[1])) add(m.index, m.index + m[0].length, 'info', '띄어쓰기', `‘${m[1]}${m[3]}’처럼 붙여 쓰는 말인지 확인하세요.`, '', m[1] + m[3]);
+      for (const [a, b] of [['리더쉽', '리더십'], ['메세지', '메시지'], ['컨텐츠', '콘텐츠'], ['워크샵', '워크숍'], ['악세사리', '액세서리'], ['팜플렛', '팸플릿'], ['프리젠테이션', '프레젠테이션']]) for (let i = T.indexOf(a); i >= 0; i = T.indexOf(a, i + 1)) add(i, i + a.length, 'warn', '외래어 표기', `표준 표기는 ‘${b}’입니다.`, '', b);
       for (const m of T.matchAll(/\.{2,}|,,|\s+[.,](?=\s|$)/g)) add(m.index, m.index + m[0].length, 'info', '문장부호', '문장부호가 겹치거나 앞에 공백이 있습니다.', '', m[0].trim()[0]);
       for (const m of T.matchAll(/[가-힣]\.(?=[가-힣])/g)) add(m.index, m.index + m[0].length, 'info', '띄어쓰기', '마침표 뒤에 공백이 없습니다.', '', m[0] + ' ');
     }

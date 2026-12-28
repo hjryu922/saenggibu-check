@@ -30,8 +30,10 @@ try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (!preset || o
 const decode = u8 => { try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { return new TextDecoder('euc-kr').decode(u8); } };
 const localAll = (n, name) => [...n.getElementsByTagName('*')].filter(e => e.localName === name);
 async function readRows(u8, ext) {
-  const wb = ext === 'csv' ? XLSX.read(decode(u8), { type: 'string', raw: true }) : XLSX.read(u8, { type: 'array', codepage: 949 });
-  return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '', blankrows: true }) }));
+  const wb = ext === 'csv' ? XLSX.read(decode(u8), { type: 'string', raw: true }) : XLSX.read(u8, { type: 'array', codepage: 949, cellStyles: true });
+  return wb.SheetNames.filter(n => wb.Sheets[n]?.['!ref']).map(n => { const s = wb.Sheets[n], e = XLSX.utils.decode_range(s['!ref']).e; // 줄·칸 번호가 엑셀과 같도록 A1부터 읽는다
+    const rows = XLSX.utils.sheet_to_json({ ...s, '!ref': 'A1:' + XLSX.utils.encode_cell(e) }, { header: 1, raw: false, defval: '', blankrows: true });
+    return { name: n, rows, geo: { merges: s['!merges'] || [], widths: (s['!cols'] || []).map(c => c && (c.width || c.wch)), heights: (s['!rows'] || []).map(r => r?.hpt) } }; });
 }
 function readXmlDoc(u8, ext) {
   const z = fflate.unzipSync(u8, { filter: f => /Contents\/section\d+\.xml$|word\/document\.xml$/.test(f.name) && f.originalSize < 2e8 });
@@ -125,7 +127,7 @@ async function load(file) {
   files.push(f);
 }
 function build(f) {
-  f.records = f.tables.flatMap(t => E.tableToRecords(t.rows, `${f.name} ${t.name}`).map(r => ({ ...r, where: `${t.name} ${r.where}` })));
+  f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`); t.heads = rs.heads; return rs.map(r => ({ ...r, tb: t, where: `${t.name} ${r.where}` })); });
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
   finish(f);
 }
@@ -304,6 +306,28 @@ $('xls').onclick = () => {
   if (cfg.school.checklist.length) sheet(wb, '학교 체크리스트', ['항목', '영역', '점검 방법', '기준', '결과', '직접 확인함'], ckItems().map(it => { const z = ckState(it); return [it.text, it.area ? E.AREA_NAME[it.area] : '전체', Checklist.TYPES[it.type], it.value, z.label + (z.note ? ` (${z.note})` : ''), it.type === 'manual' && ckDone.has(it.id) ? 'O' : '']; }), [60, 22, 18, 24, 34, 12]);
   sheet(wb, '고친 글', [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], rs.filter(r => r.text !== r.orig).map(r => [...idCols(r), E.AREA_NAME[r.area], r.subject, past(r) ? when(r) : r.term, r.text, r.orig, E.bytes(r.text)]), [...IW, 22, 14, 6, 80, 80, 8]);
   XLSX.writeFile(wb, '생기부 수정할 항목.xlsx'); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
+};
+/** 나이스 양식 그대로의 점검표. 원래 글을 기준으로 점검해 색칠한다 */
+$('rep').onclick = () => {
+  const rs = all(), KIND = ['', '수정 필요', '확인 필요', '띄어쓰기 두 칸'], now = new Map(rs.map(r => [r, r.text])), list = [], items = new Map();
+  for (const r of rs) r.text = r.orig; recheck(); applyBooks();
+  try {
+    for (const r of rs) {
+      const fs = r.findings.filter(f => !r.done.has(fk(f))), kind = f => f.name === '띄어쓰기 중복' ? 3 : f.sev === 'error' ? 1 : 2, fixed = now.get(r) !== r.orig;
+      const fixOf = f => f.sug?.[0] ? cite(f.sug[0]) : f.name === '띄어쓰기 중복' ? '한 칸으로 수정' : f.fix || '', short = s => s.length > 60 ? s.slice(0, 60) + '…' : s, part = f => r.tb && r.parts?.length ? r.parts.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || r.parts[r.hope && r.parts.length > 1 ? 1 : 0] : null;
+      const notes = fs.map(f => { const k = kind(f), q = f.q.trim() ? `"${hideNames(short(f.q))}" : ` : k === 3 ? `"${hideNames(r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' '))}" : ` : ''; return `[${KIND[k]}] ${q}${f.name}. ${f.msg}${fixOf(f) ? ` → ${fixOf(f)}` : ''}`; });
+      if (fixed) notes.push(`[앱에서 고친 글] ${hideNames(now.get(r))}`);
+      for (const f of fs) { const p = part(f); list.push([r.file, p ? Report.at(p.r, p.c) : r.where, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], KIND[kind(f)], hideNames(f.q.trim() ? f.q : f.end > f.start ? r.text.slice(Math.max(0, f.start - 6), f.end + 6) : ''), `${f.name}. ${f.msg}`, fixOf(f) || (fixed ? '앱에서 고친 글: ' + hideNames(now.get(r)) : ''), '']); }
+      if (!r.tb?.geo || !r.parts?.length) continue;
+      const isbn = r.area === '독서' ? (r.books || []).map(b => { const c = cache.get(bkey(b)); return `${b.title} : ${c && ['ok', 'manual'].includes(c.status) ? c.best?.isbn || c.isbn || '확인' : c && c.status !== 'wait' ? ST[c.status][0] : '검색 전'}`; }).join('\n') : undefined;
+      if (!items.has(r.tb)) items.set(r.tb, { table: r.tb, heads: r.tb.heads, area: r.area, items: [] });
+      const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kind(f) === 3 ? 'gap' : 'word']), home = r.parts[r.hope && r.parts.length > 1 ? 1 : 0]; // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
+      for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p); items.get(r.tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
+    }
+    const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : hideNames(s);
+    const u8 = Report.build([...items.values()], list, hide, fflate), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = '생기부 점검표.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+    toast(items.size ? '나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.' : '엑셀 파일이 아니어서 ‘점검 목록’만 담았습니다. 나이스 엑셀을 올리면 양식 그대로 색칠해 드립니다.', 8000);
+  } finally { for (const r of rs) r.text = now.get(r); recheck(); applyBooks(); draw(); }
 };
 $('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); const wb = XLSX.utils.book_new(); bookSheet(wb); XLSX.writeFile(wb, '도서 수정 목록.xlsx'); };
 
