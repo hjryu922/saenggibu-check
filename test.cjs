@@ -22,4 +22,6 @@ r=E.tableToRecords([['번호','성명','세부능력 및 특기사항'],['1','�
 a.equal(E.areaOf('주제선택활동'),'자유학기');
 const M=B.limitsByLevel['중학교'].values;a.deepEqual([M['자유학기'],M['행동특성'],M['진로'],M['독서'],M['독서공통']],[1000,300,500,250,500]);
 const yy=['1','2'].map(term=>({no:'1',name:'가나다',grade:'1',term,subject:'',area:'행동특성',text:'가'.repeat(200)+'함.',exact:true}));E.checkAll(yy,D);a(yy[0].findings.some(f=>f.name==='학년 합산 글자수 초과'));
+const sg=E.suggest({title:'정의란 무엇인가',author:'마이클 센델'},[{title:'정의란 무엇인가',author:'마이클 샌델',isbn:'9788937834790'},{title:'정의란 무엇인가',author:'마이클 샌델',isbn:'9788937834790'},{title:'완벽에 대한 반론',author:'마이클 샌델',isbn:'9788936434267'},{title:'정의란 무엇인가',author:'아무개',isbn:''}]);a.deepEqual(sg.map(x=>x.author),['마이클 샌델']);
+a.equal(E.suggest({title:'이기적 유전쟈',author:'리처드 도킨스'},[{title:'만들어진 신',author:'리처드 도킨스',isbn:'9788936434267'},{title:'이기적 유전자',author:'리처드 도킨스',isbn:'9788932473901'}])[0].title,'이기적 유전자');
 console.log('ok');

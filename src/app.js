@@ -98,21 +98,23 @@ async function getJson(url, headers) {
   }
 }
 const SRC = {
-  async kakao(b) { const q = async u => (await getJson('https://dapi.kakao.com/v3/search/book?size=30&' + u, { Authorization: 'KakaoAK ' + keys.kakao })).documents.map(d => ({ title: d.title, author: (d.authors || []).join(', '), isbn: d.isbn, publisher: d.publisher }));
+  async kakao(b) { const q = async u => (await getJson('https://dapi.kakao.com/v3/search/book?' + (u.includes('size=') ? '' : 'size=30&') + u, { Authorization: 'KakaoAK ' + keys.kakao })).documents.map(d => ({ title: d.title, author: (d.authors || []).join(', '), isbn: d.isbn, publisher: d.publisher }));
     const c = await q('target=title&query=' + encodeURIComponent(b.title.slice(0, 100))); if (E.matchBook(b, c).status === 'ok') return c;
-    return c.concat(await q('query=' + encodeURIComponent(`${b.title.split(/[:：]/)[0]} ${b.author}`.slice(0, 100)))); },
+    c.push(...await q('query=' + encodeURIComponent(`${b.title.split(/[:：]/)[0]} ${b.author}`.slice(0, 100)))); if (E.matchBook(b, c).status === 'ok') return c;
+    return c.concat(await q('target=person&size=50&query=' + encodeURIComponent(b.author.split(/[,·]|\s외/)[0].trim().slice(0, 60)))); }, // 도서명 오타 대비
   async google(b) { const j = await getJson('https://www.googleapis.com/books/v1/volumes?maxResults=20&printType=books&q=' + encodeURIComponent('intitle:"' + b.title.slice(0, 100).replace(/"/g, '') + '"') + (keys.google ? '&key=' + encodeURIComponent(keys.google) : '')); return (j.items || []).map(({ volumeInfo: v }) => ({ title: v.title + (v.subtitle ? ' : ' + v.subtitle : ''), author: (v.authors || []).join(', '), isbn: (v.industryIdentifiers || []).filter(x => /ISBN/.test(x.type)).map(x => x.identifier).join(' '), publisher: v.publisher || '' })); },
 };
 const RANK = { ok: 5, noisbn: 2, author: 4, title: 3, none: 1, err: 0 };
 async function lookupOne(b) {
-  let best = null; const errs = [];
+  let best = null; const errs = [], pool = [];
   const use = (r, src) => { r.src = src; if (!best || RANK[r.status] > RANK[best.status]) best = r; };
-  if (lib.length) use(E.matchBook(b, lib), '학교도서관 목록');
+  pool.push(...lib); if (lib.length) use(E.matchBook(b, lib), '학교도서관 목록');
   if (best?.status !== 'ok' && keys.auto) for (const s of ['kakao', 'google']) {
     if (s === 'kakao' && !keys.kakao) continue;
-    try { use(E.matchBook(b, await SRC[s](b)), s === 'kakao' ? '카카오' : '구글 도서'); } catch (e) { errs.push([s, ['key', 'quota'].includes(e.message) ? e.message : 'net']); }
+    try { const got = await SRC[s](b); pool.push(...got); use(E.matchBook(b, got), s === 'kakao' ? '카카오' : '구글 도서'); } catch (e) { errs.push([s, ['key', 'quota'].includes(e.message) ? e.message : 'net']); }
     if (best?.status === 'ok') break;
   }
+  if (best && best.status !== 'ok') best.sug = E.suggest(b, pool);
   if (errs.length && best?.status !== 'ok') return { ...(best && best.status !== 'none' ? best : { status: 'err' }), errs };
   return best || { status: 'wait' };
 }
@@ -127,9 +129,8 @@ async function lookup(force) {
 function applyBooks() {
   for (const r of all()) { if (!r.books) continue; r.findings = r.findings.filter(f => !f.isbn);
     for (const b of r.books) { const c = cache.get(bkey(b)); if (!c || ['ok', 'manual', 'wait'].includes(c.status)) continue;
-      const found = c.best ? `검색 결과: ${c.best.title}(${c.best.author})` : '';
-      const msg = { author: `저자가 다릅니다. ${found}`, title: `도서명이 다릅니다. ${found}`, noisbn: `책은 찾았지만 ISBN이 없습니다. ${found}`, none: 'ISBN 등재 도서에서 찾지 못했습니다. 도서명 오타를 보고, 표지에 ISBN이 있으면 독서·ISBN 탭에 넣어 주세요.', err: '검색하지 못했습니다. 독서·ISBN 탭에서 다시 검색하세요.' }[c.status];
-      r.findings.push({ start: b.start, end: b.end, q: `${b.title}(${b.author})`, sev: 'book', name: ST[c.status][0], msg, basis: '기재요령: ISBN 등재 도서만 입력', isbn: true, fix: ['author', 'title'].includes(c.status) ? `${c.status === 'title' ? c.best.title : b.title}(${c.best.author})` : undefined, ask: true }); }
+      const msg = { author: '도서명은 같지만 저자가 다릅니다. 제목만 같은 다른 책은 아닌지 보고 고르세요.', title: '저자는 맞지만 도서명이 다릅니다. 아래 원래 도서명을 확인하세요.', noisbn: '책은 찾았지만 ISBN이 없습니다.', none: (c.sug?.length ? '같은 책을 찾지 못했습니다. 아래에 비슷한 책이 있습니다. ' : 'ISBN 등재 도서에서 찾지 못했습니다. 도서명 오타를 보세요. ') + '표지에 ISBN이 있으면 독서·ISBN 탭에 넣어 주세요.', err: '검색하지 못했습니다. 독서·ISBN 탭에서 다시 검색하세요.' }[c.status];
+      r.findings.push({ start: b.start, end: b.end, q: `${b.title}(${b.author})`, sev: 'book', name: ST[c.status][0], msg, basis: '기재요령: ISBN 등재 도서만 입력', isbn: true, sug: c.sug || [], ask: true }); }
     r.findings.sort((a, b) => a.start - b.start); }
 }
 function drawProg() {
@@ -144,7 +145,7 @@ function drawProg() {
 }
 function drawBooks() {
   drawProg(); const bs = books().filter(b => !$('bbad').checked || !['ok', 'manual'].includes(cache.get(b.k)?.status)).sort((a, b) => (RANK[cache.get(a.k)?.status] ?? 0) - (RANK[cache.get(b.k)?.status] ?? 0));
-  $('btable').innerHTML = !books().length ? '<p class="sub">독서활동이 들어 있는 파일을 올리면 여기에 결과가 나옵니다.</p>' : !bs.length ? '<p class="st-ok">모든 책의 ISBN을 확인했습니다.</p>' : `<table><thead><tr><th>결과</th><th>생기부에 적힌 책</th><th>검색된 책</th><th>ISBN</th><th>학생</th></tr></thead><tbody>${bs.slice(0, 500).map(b => { const c = cache.get(b.k) || { status: 'wait' }, s = ST[c.status], ok = s[1] === 'ok'; return `<tr><td class="st-${s[1]}">${s[0]}</td><td>${h(b.title)}(${h(b.author)})</td><td>${c.best ? `${h(c.best.title)}(${h(c.best.author)})<div class="sub">${h(c.best.publisher)} · ${h(c.src)}</div>` : ''}</td><td>${h(c.best?.isbn || c.isbn || '')}${ok ? '' : `<div class="row" style="flex-wrap:nowrap"><input type="text" inputmode="numeric" data-mi="${h(b.k)}" placeholder="표지 ISBN" aria-label="표지 ISBN" size="14"><button data-mb="${h(b.k)}">확인</button></div>`}</td><td>${b.recs.size}명</td></tr>`; }).join('')}</tbody></table>`;
+  $('btable').innerHTML = !books().length ? '<p class="sub">독서활동이 들어 있는 파일을 올리면 여기에 결과가 나옵니다.</p>' : !bs.length ? '<p class="st-ok">모든 책의 ISBN을 확인했습니다.</p>' : `<table><thead><tr><th>결과</th><th>생기부에 적힌 책</th><th>원래 도서명(저자)</th><th>ISBN</th><th>학생</th></tr></thead><tbody>${bs.slice(0, 500).map(b => { const c = cache.get(b.k) || { status: 'wait' }, s = ST[c.status], ok = s[1] === 'ok'; return `<tr><td class="st-${s[1]}">${s[0]}</td><td>${h(b.title)}(${h(b.author)})</td><td>${!ok && c.sug?.length ? sugHtml(c.sug, 0, b.k) : c.best ? `${h(c.best.title)}(${h(c.best.author)})<div class="sub">${h(c.best.publisher)} · ${h(c.src)}</div>` : ''}</td><td>${h(c.best?.isbn || c.isbn || '')}${ok ? '' : `<div class="row" style="flex-wrap:nowrap"><input type="text" inputmode="numeric" data-mi="${h(b.k)}" placeholder="표지 ISBN" aria-label="표지 ISBN" size="14"><button data-mb="${h(b.k)}">확인</button></div>`}</td><td>${b.recs.size}명</td></tr>`; }).join('')}</tbody></table>`;
 }
 
 /* ---------- 화면 ---------- */
@@ -157,11 +158,13 @@ function paint(r, fs) {
   for (let i = 0; i < p.length - 1; i++) { const c = xs.filter(f => f.start <= p[i] && f.end >= p[i + 1]).sort((a, b) => ORDER.indexOf(a.sev) - ORDER.indexOf(b.sev) || (a.end - a.start) - (b.end - b.start)), t = h(T.slice(p[i], p[i + 1])); o += c.length ? `<mark class="${c[0].sev}" title="${h(c.map(x => x.name).join(', '))}">${t}</mark>` : t; }
   return hideNames(o);
 }
+const cite = s => `${s.title}(${s.author})`;
+const sugHtml = (sug, start, key) => (sug || []).map((s, i) => `<div class="sug"><div><b>${h(cite(s))}</b><span class="sub">${h([s.publisher, 'ISBN ' + s.isbn].filter(Boolean).join(' · '))}</span></div><button class="noprint" ${key === undefined ? `data-a="book" data-st="${start}"` : `data-bk="${h(key)}"`} data-i="${i}">${key === undefined ? '이 표기로 바꾸기' : '모두 바꾸기'}</button></div>`).join('');
 const fk = f => f.name + '|' + f.q;
 function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
   return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${r.term ? ` · ${h(r.term.replace(/학기/, ''))}학기` : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
-  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${f.basis ? `<small>${h(f.basis)}</small>` : ''}</li>`).join('') : '<li class="st-ok">이상 없음</li>'}</ul></div>
+  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}</li>`).join('') : '<li class="st-ok">이상 없음</li>'}</ul></div>
   <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">띄어쓰기·용어 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
@@ -197,11 +200,16 @@ $('list').addEventListener('click', async e => {
   if (a === 'edit') r.edit = true; if (a === 'close') r.edit = false;
   if (a === 'apply') r.text = el.querySelector('textarea').value; if (a === 'undo') r.text = r.orig;
   if (a === 'fix') r.text = E.applyFixes(r.text, r.findings.filter(f => !f.ask));
-  if (['apply', 'undo', 'fix'].includes(a)) { E.checkAll(all(), cfg); applyBooks(); if (r.area === '독서') lookup(); }
+  if (a === 'book') { const f = r.findings.find(x => x.isbn && x.start == e.target.dataset.st), s = f?.sug[e.target.dataset.i]; if (!s) return; r.text = r.text.slice(0, f.start) + cite(s) + r.text.slice(f.end); r.edit = false; }
+  if (['apply', 'undo', 'fix', 'book'].includes(a)) { E.checkAll(all(), cfg); applyBooks(); if (r.area === '독서') lookup(); }
   const y = el.getBoundingClientRect().top; draw(); drawBooks(); const n = document.querySelector(`[data-r="${r.id}"]`); if (n) scrollBy(0, n.getBoundingClientRect().top - y);
 });
 for (const i of ['farea', 'fname', 'fall', 'mask']) $(i).onchange = () => draw(true); $('fq').oninput = () => draw(true);
-$('btable').addEventListener('click', e => { const k = e.target.dataset.mb; if (!k) return; const v = [...document.querySelectorAll('[data-mi]')].find(x => x.dataset.mi === k).value; if (!E.checkIsbn(v)) return toast('ISBN 번호가 맞지 않습니다. 13자리(978·979) 또는 10자리를 다시 확인하세요.'); cache.set(k, { status: 'manual', isbn: E.validIsbn(v) }); applyBooks(); drawBooks(); draw(); });
+$('btable').addEventListener('click', e => {
+  if (e.target.dataset.bk !== undefined) { const key = e.target.dataset.bk, s = cache.get(key)?.sug?.[e.target.dataset.i]; if (!s) return; let n = 0;
+    for (const r of all()) { const hit = (r.books || []).filter(b => bkey(b) === key).sort((a, b) => b.start - a.start); for (const b of hit) r.text = r.text.slice(0, b.start) + cite(s) + r.text.slice(b.end); if (hit.length) n++; }
+    E.checkAll(all(), cfg); applyBooks(); draw(); lookup(); return toast(`${n}명의 기록을 ‘${cite(s)}’(으)로 바꾸었습니다. 점검 탭에서 고친 글을 복사하거나 엑셀로 내려받으세요.`); }
+  const k = e.target.dataset.mb; if (!k) return; const v = [...document.querySelectorAll('[data-mi]')].find(x => x.dataset.mi === k).value; if (!E.checkIsbn(v)) return toast('ISBN 번호가 맞지 않습니다. 13자리(978·979) 또는 10자리를 다시 확인하세요.'); cache.set(k, { status: 'manual', isbn: E.validIsbn(v) }); applyBooks(); drawBooks(); draw(); });
 $('bbad').onchange = drawBooks; $('rerun').onclick = () => lookup(true);
 $('auto').checked = keys.auto; $('auto').onchange = () => { keys.auto = $('auto').checked; save(); if (keys.auto) lookup(); };
 for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).addEventListener('paste', () => setTimeout(() => $(i).blur(), 0)); $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
@@ -220,8 +228,20 @@ function wipe() { runId++; files = []; prog = null; cache.clear(); $('fq').value
 $('wipe').onclick = () => { wipe(); toast('올린 자료를 모두 지웠습니다. 내려받은 원본 파일은 따로 지워 주세요.'); };
 let idle = Date.now(); for (const ev of ['pointerdown', 'keydown', 'scroll', 'pointermove']) addEventListener(ev, () => idle = Date.now(), { passive: true }); setInterval(() => { if (files.length && Date.now() - idle > 18e5) { wipe(); toast('30분 동안 사용하지 않아 자료를 지웠습니다.'); } }, 3e4);
 $('print').onclick = () => { shown = 1e9; draw(); print(); shown = 40; draw(); };
-$('xls').onclick = () => { const m = $('mask').checked, rows = [['파일', '위치', '학년', '반', '번호', '성명', '영역', '과목', '구분', '점검 항목', '해당 부분', '설명', '근거', '확인함']]; for (const r of all()) for (const f of r.findings) rows.push([r.file, r.where, r.grade, r.cls, r.no, m ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], r.subject, SEV[f.sev], f.name, m ? hideNames(f.q) : f.q, f.msg, f.basis, r.done.has(fk(f)) ? 'O' : '']);
-  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [18, 12, 5, 5, 5, 8, 20, 14, 13, 16, 40, 50, 30, 7].map(wch => ({ wch })); ws['!autofilter'] = { ref: ws['!ref'] }; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '점검 결과'); XLSX.writeFile(wb, '생기부 점검 결과.xlsx'); };
+const sheet = (wb, name, head, rows, w) => { const ws = XLSX.utils.aoa_to_sheet([head, ...rows.map(r => r.map(x => String(x ?? '').slice(0, 32000)))]); ws['!cols'] = w.map(wch => ({ wch })); ws['!autofilter'] = { ref: ws['!ref'] }; XLSX.utils.book_append_sheet(wb, ws, name); };
+const idCols = r => [r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name], ID = ['학년', '반', '번호', '성명'], IW = [5, 5, 5, 8];
+function bookRows() {
+  const o = []; for (const r of all()) for (const f of r.findings) if (f.isbn && !r.done.has(fk(f))) { const [s, ...more] = f.sug; o.push([...idCols(r), r.subject, f.name, f.q, s ? cite(s) : '', s?.title, s?.author, s?.publisher, s?.isbn, more.map(cite).join(' / '), f.msg, r.file, r.where]); } return o; }
+const bookSheet = wb => sheet(wb, '도서 수정', [...ID, '과목', '결과', '지금 적힌 책', '바꿀 표기(확인 후 사용)', '원래 도서명', '원래 저자', '출판사', 'ISBN', '비슷한 다른 책', '설명', '파일', '위치'], bookRows(), [...IW, 12, 12, 34, 34, 28, 18, 14, 16, 34, 44, 18, 12]);
+$('xls').onclick = () => {
+  const wb = XLSX.utils.book_new(), rs = all(), m = $('mask').checked ? hideNames : s => s, rows = [];
+  for (const r of rs) for (const f of r.findings) if (!r.done.has(fk(f))) rows.push([...idCols(r), E.AREA_NAME[r.area], r.subject, SEV[f.sev], f.name, m(f.q), f.sug?.[0] ? cite(f.sug[0]) : f.fix === undefined ? '' : f.fix.trim() ? f.fix : '한 칸으로 줄이기', f.msg, f.basis, r.file, r.where]);
+  sheet(wb, '수정할 항목', [...ID, '영역', '과목', '구분', '점검 항목', '고칠 부분', '이렇게 바꾸기', '설명', '근거', '파일', '위치'], rows, [...IW, 22, 14, 13, 16, 38, 34, 48, 30, 18, 12]);
+  bookSheet(wb);
+  sheet(wb, '고친 글', [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], rs.filter(r => r.text !== r.orig).map(r => [...idCols(r), E.AREA_NAME[r.area], r.subject, r.term, r.text, r.orig, E.bytes(r.text)]), [...IW, 22, 14, 6, 80, 80, 8]);
+  XLSX.writeFile(wb, '생기부 수정할 항목.xlsx'); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
+};
+$('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); const wb = XLSX.utils.book_new(); bookSheet(wb); XLSX.writeFile(wb, '도서 수정 목록.xlsx'); };
 
 /* ---------- 기준 ---------- */
 const FMT = { ending: '명사형 어미 종결', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 문장', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };

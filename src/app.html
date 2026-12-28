@@ -53,6 +53,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
 .guide ol{margin:10px 0 4px;padding:0;list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px}.guide li{counter-increment:s;font-size:15px;line-height:1.5}.guide li b{display:block;font-size:16px}.guide li b::before{content:counter(s) ". ";color:var(--brand)}
 @media(max-width:820px){.guide ol{grid-template-columns:minmax(0,1fr)}}
 .tight{margin:0;padding-left:1.2em}
+.sug{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;background:var(--bookb);border-radius:6px;padding:6px 10px;margin:6px 0}.sug>div{flex:1 1 180px}.sug .sub{display:block}.sug button{min-height:36px;padding:3px 10px;font-size:14px}
 </style></head><body>
 <header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span></div>
 <nav role="tablist"><button role="tab" data-t="check" aria-selected="true">점검</button><button role="tab" data-t="books" aria-selected="false">독서·ISBN</button><button role="tab" data-t="rules" aria-selected="false">학교 점검항목</button><button role="tab" data-t="share" aria-selected="false">나누기</button><button role="tab" data-t="priv" aria-selected="false">개인정보 보호</button></nav></div></header>
@@ -61,7 +62,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
  <details class="guide noprint" id="guide" open><summary>사용 방법</summary><ol>
  <li><b>학교급 고르기</b>중·고·초 가운데 고르면 2026 기재요령 기준이 맞춰집니다.</li>
  <li><b>파일 올리기</b>나이스에서 내려받은 엑셀을 아래 칸에 놓습니다. 점검과 도서 ISBN 검색이 바로 시작됩니다.</li>
- <li><b>색깔 보고 고치기</b><span class="tag error">빨강</span> 기재 불가, <span class="tag warn">주황</span> 확인. ‘고쳐 쓰기’로 고친 뒤 복사해 나이스에 붙여넣습니다.</li>
+ <li><b>색깔 보고 고치기</b><span class="tag error">빨강</span> 기재 불가, <span class="tag warn">주황</span> 확인. ‘고쳐 쓰기’로 고친 뒤 복사해 나이스에 붙여넣거나, 고칠 항목만 엑셀로 내려받습니다.</li>
  <li><b>지우기</b>‘자료 모두 지우기’를 누르고, 내려받은 원본 파일도 지웁니다.</li></ol>
  <div class="row" id="keyask" hidden><span class="st-chk">도서 ISBN 검색용 카카오 키가 아직 없습니다.</span><button id="gokey">키 넣기</button></div></details>
  <div class="caution noprint" role="note"><b>주의</b> 학생 자료는 이 화면에만 놓으세요. GitHub 같은 인터넷 저장소, 개인 메일, 메신저에는 올리지 마세요. <button id="gopriv" class="link">자세히 보기</button></div>
@@ -73,7 +74,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
  <div id="pastebox" class="block" hidden><div class="row" style="margin-bottom:8px"><label>영역 <select id="parea"></select></label><button class="pri" id="pgo">점검</button></div><textarea id="ptext" aria-label="점검할 글" placeholder="나이스 화면에서 복사한 글을 붙여넣으세요."></textarea></div>
  <div id="files" class="block noprint"></div>
  <div id="result" class="block" hidden>
-  <div class="row" style="justify-content:space-between"><h2 id="sum"></h2><div class="row noprint"><button id="xls">점검 결과 엑셀</button><button id="print">색깔 표시 그대로 인쇄</button><button id="wipe">자료 모두 지우기</button></div></div>
+  <div class="row" style="justify-content:space-between"><h2 id="sum"></h2><div class="row noprint"><button id="xls" class="pri">수정할 항목 엑셀 내려받기</button><button id="print">색깔 표시 그대로 인쇄</button><button id="wipe">자료 모두 지우기</button></div></div>
   <div id="bookbar" class="noprint"></div>
   <div class="chips" id="chips"></div>
   <div class="row noprint"><select id="farea" aria-label="영역"></select><select id="fname" aria-label="점검 항목"></select><input type="search" id="fq" placeholder="번호·성명·과목 찾기" aria-label="찾기"><label><input type="checkbox" id="fall"> 이상 없는 기록도 보기</label><label><input type="checkbox" id="mask" checked> 성명 가리기</label></div>
@@ -91,7 +92,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
  <div class="row"><button id="lib">학교도서관 소장목록 넣기(독서로 엑셀)</button><span id="libn" class="sub">넣지 않아도 됩니다. 넣으면 인터넷 없이 먼저 대조합니다.</span><input type="file" id="libf" hidden accept=".xlsx,.xls,.csv"></div>
  <div class="row" style="margin-top:10px"><label>카카오 REST API 키 <input type="password" id="kkey" autocomplete="off" size="34"></label><label>구글 도서 API 키(선택) <input type="password" id="gkey" autocomplete="off" size="24"></label></div>
  <div class="row" style="margin-top:10px"><label><input type="checkbox" id="auto"> 올리면 자동으로 인터넷 검색</label><button id="rerun">다시 검색</button></div></fieldset>
- <div id="bprog"></div><div class="row" style="margin-bottom:10px"><label><input type="checkbox" id="bbad" checked> 확인할 책만 보기</label></div><div class="scroll" id="btable"></div></section>
+ <div id="bprog"></div><div class="row" style="margin-bottom:10px"><label><input type="checkbox" id="bbad" checked> 확인할 책만 보기</label><button id="bxls">도서 수정 목록 엑셀</button></div><div class="scroll" id="btable"></div></section>
 <section id="t-rules" hidden><h2>학교 점검항목</h2><p class="sub">여기서 정한 기준은 이 컴퓨터의 브라우저에 저장됩니다(학생 자료는 저장하지 않습니다). ‘기준 파일로 내보내기’로 동료 교사에게 나누어 주면 모두 같은 기준으로 점검합니다.</p>
  <div class="row" style="margin-bottom:16px"><button class="pri" id="rsave">저장하고 다시 점검</button><button id="rexp">기준 파일로 내보내기</button><button id="rimp">기준 파일 불러오기</button><button id="rreset">처음 값으로</button><input type="file" id="rfile" hidden accept=".json"></div>
  <div class="two"><fieldset><legend>우리 학교를 알 수 있는 말</legend><p class="sub">학교명, 줄임말, 별칭, 재단명, 축제명. 한 줄에 하나씩</p><textarea id="s-identity"></textarea></fieldset>

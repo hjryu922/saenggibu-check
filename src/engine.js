@@ -157,6 +157,18 @@ const Engine = (() => {
     if (best.a && best.t >= .7) return { status: 'title', best };
     return { status: 'none' };
   }
+  /** 이상이 있는 책에 대해 보여 줄 비슷한 책(최대 3권). ISBN 이 있는 것만 */
+  function suggest(book, cands) {
+    const bt = normT(book.title), ba = normA(book.author), seen = new Map();
+    for (const c of cands) {
+      const isbn = validIsbn(c.isbn), ct = normT(c.title); if (!isbn || !ct || !c.author) continue;
+      const ca = normA(c.author), a = Math.max(0, ...ba.flatMap(x => ca.map(y => x === y || (Math.min(x.length, y.length) > 2 && (x.includes(y) || y.includes(x))) ? 1 : dice(x, y))));
+      const t = Math.max(dice(bt, ct), shortT(book.title) === shortT(c.title) ? .97 : 0);
+      if (!(t >= .6 || (a >= .5 && t >= .3))) continue;
+      const k = ct + '|' + ca.join(), score = t + a * .5; if (!seen.has(k) || seen.get(k).score < score) seen.set(k, { title: c.title, author: c.author, publisher: c.publisher || '', isbn, score });
+    }
+    return [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 3);
+  }
   function checkIsbn(s) {
     const d = String(s ?? '').toUpperCase().replace(/[^0-9X]/g, '');
     if (/^(978|979)\d{10}$/.test(d)) return [...d].reduce((n, c, i) => n + c * (i % 2 ? 3 : 1), 0) % 10 === 0;
@@ -298,6 +310,6 @@ const Engine = (() => {
     for (const x of findings.filter(x => x.fix !== undefined && x.end > x.start).sort((a, b) => b.start - a.start)) if (x.end <= end) { t = t.slice(0, x.start) + x.fix + t.slice(x.end); end = x.start; }
     return t.trim();
   }
-  return { applyFixes, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
+  return { applyFixes, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
