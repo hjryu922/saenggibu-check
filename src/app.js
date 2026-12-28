@@ -246,7 +246,7 @@ $('level').onchange = e => { readRules(); const { school, format } = cfg; unpack
 document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if (!t) return; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b === e.target)); document.querySelectorAll('main>section').forEach(s => s.hidden = s.id !== 't-' + t); if (t === 'books') drawBooks(); };
 drawRules();
 function keyAsk() { $('keyask').hidden = !!keys.kakao; $('shkey').disabled = !keys.kakao; }
-keyAsk(); $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('kkey').focus(); };
+keyAsk(); $('gopriv').onclick = () => { document.querySelector('[data-t=priv]').click(); scrollTo(0, 0); }; $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('kkey').focus(); };
 $('guide').open = guideOpen; $('guide').ontoggle = () => { if (guideOpen !== $('guide').open) { guideOpen = $('guide').open; save(); } };
 $('share').onclick = () => {
   readRules(); save(); const p = { ...pack(), id: Date.now() + '-' + Math.random().toString(36).slice(2) }; if ($('shkey').checked && keys.kakao) p.kakao = keys.kakao;
