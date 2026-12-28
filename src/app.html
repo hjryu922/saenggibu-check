@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<!--CSP-->
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>생기부 자체점검</title>
+<style>
+:root{--ink:#16181d;--sub:#5a606b;--line:#c9ced6;--pale:#f3f5f8;--brand:#17408b;
+--error:#c4161c;--errorb:#ffdcdc;--warn:#9a5200;--warnb:#ffe7b8;--info:#1f5fbf;--infob:#d9e8ff;--school:#7429a8;--schoolb:#eeddfb;--ok:#0c7040;--book:#00707f;--bookb:#c9f0f5}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.6 "Pretendard","Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:var(--brand);color:#fff;padding:14px max(3vw,16px) 0}
+header>div,main{max-width:1240px;margin:auto}
+.top{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;justify-content:space-between}
+h1{font-size:25px;margin:0;line-height:1.2}h2{font-size:22px;margin:0 0 6px;line-height:1.3}h3{font-size:17px;margin:0 0 6px}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+nav button{background:none;color:#fff;border:0;border-radius:6px 6px 0 0;padding:10px 16px;font-weight:600}
+nav button[aria-selected=true]{background:#fff;color:var(--brand)}
+main{padding:24px max(3vw,16px) 80px}main>section[hidden]{display:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button,.btn{min-height:42px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--brand)}button.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
+input[type=text],input[type=password],input[type=search],input[type=number],select,textarea{border:1px solid #9aa2ae;border-radius:6px;padding:8px 10px;background:#fff;max-width:100%;min-height:42px}
+textarea{width:100%;min-height:110px;line-height:1.65}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.sub{color:var(--sub);font-size:14px}p{margin:0 0 10px}
+#drop{border:2px dashed #8b98ad;border-radius:10px;background:var(--pale);padding:34px 20px;text-align:center}#drop.on{border-color:var(--brand);background:#e4edff}
+#drop .row{justify-content:center;margin-top:12px}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;font-size:15px}th{background:var(--pale);white-space:nowrap}
+.scroll{overflow-x:auto}.block{margin-top:26px}
+.chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:14px 0}
+.chip{display:block;text-align:left;border-width:2px;padding:8px 12px;line-height:1.35}.chip b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.chip[aria-pressed=false]{opacity:.45}
+.error{--c:var(--error);--b:var(--errorb)}.warn{--c:var(--warn);--b:var(--warnb)}.info{--c:var(--info);--b:var(--infob)}.school{--c:var(--school);--b:var(--schoolb)}.book{--c:var(--book);--b:var(--bookb)}
+.chip{background:var(--b);border-color:var(--c);color:var(--c)}
+mark{background:var(--b);color:inherit;border-bottom:2px solid var(--c);padding:1px 0;border-radius:2px}
+.tag{display:inline-block;background:var(--b);color:var(--c);border:1px solid var(--c);border-radius:4px;padding:0 7px;font-size:13px;font-weight:600;white-space:nowrap}
+.rec{border:1px solid var(--line);border-radius:8px;margin-top:14px;overflow:clip}.rec>.hd{background:var(--pale);padding:8px 14px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;border-bottom:1px solid var(--line)}
+.rec .hd b{font-size:17px}.rec .hd .cnt{margin-left:auto;font-variant-numeric:tabular-nums;font-size:14px}.over{color:var(--error);font-weight:700}
+.rec .bd{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.rec .tx{padding:14px;white-space:pre-wrap;line-height:1.85}.rec .nt{border-left:1px solid var(--line);padding:10px 14px;margin:0;list-style:none}
+.nt li{padding:6px 0;border-bottom:1px dotted var(--line);font-size:15px;line-height:1.5}.nt li:last-child{border:0}.nt q{font-weight:600}.nt small{color:var(--sub);display:block;font-size:13px}
+.nt label{float:right;font-size:13px;color:var(--sub);cursor:pointer;margin-left:8px}.nt li.done{opacity:.45;text-decoration:line-through}
+.rec .ft{padding:0 14px 12px}.rec.ok{border-color:var(--ok)}
+progress{width:100%;height:12px;accent-color:var(--book)}
+.st-ok{color:var(--ok);font-weight:700}.st-bad{color:var(--error);font-weight:700}.st-chk{color:var(--warn);font-weight:700}
+fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 16px}legend{font-weight:700;padding:0 6px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}.lim{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 18px}.lim label{display:flex;justify-content:space-between;gap:8px;align-items:center}.lim input{width:90px}
+.warnbox{background:var(--warnb);border:1px solid var(--warn);border-radius:6px;padding:8px 12px;margin:0 0 12px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#16181d;color:#fff;padding:10px 18px;border-radius:8px;max-width:90vw;z-index:9}#toast:empty{display:none}
+@media(max-width:820px){.rec .bd,.two{grid-template-columns:minmax(0,1fr)}.rec .nt{border-left:0;border-top:1px solid var(--line)}.chips{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{header,.noprint,#drop,.chips,nav,.rec .ft,.nt label{display:none!important}main{padding:0}.rec{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+.guide{border:1px solid var(--line);border-radius:8px;margin-bottom:16px;padding:10px 16px}.guide summary{font-weight:700;font-size:17px;cursor:pointer}
+.guide ol{margin:10px 0 4px;padding:0;list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 20px}.guide li{counter-increment:s;font-size:15px;line-height:1.5}.guide li b{display:block;font-size:16px}.guide li b::before{content:counter(s) ". ";color:var(--brand)}
+@media(max-width:820px){.guide ol{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span></div>
+<nav role="tablist"><button role="tab" data-t="check" aria-selected="true">점검</button><button role="tab" data-t="books" aria-selected="false">독서·ISBN</button><button role="tab" data-t="rules" aria-selected="false">학교 점검항목</button><button role="tab" data-t="share" aria-selected="false">나누기</button><button role="tab" data-t="priv" aria-selected="false">개인정보 보호</button></nav></div></header>
+<main>
+<section id="t-check">
+ <details class="guide noprint" id="guide" open><summary>사용 방법</summary><ol>
+ <li><b>학교급 고르기</b>중·고·초 가운데 고르면 2026 기재요령 기준이 맞춰집니다.</li>
+ <li><b>파일 올리기</b>나이스에서 내려받은 엑셀을 아래 칸에 놓습니다. 점검과 도서 ISBN 검색이 바로 시작됩니다.</li>
+ <li><b>색깔 보고 고치기</b><span class="tag error">빨강</span> 기재 불가, <span class="tag warn">주황</span> 확인. ‘고쳐 쓰기’로 고친 뒤 복사해 나이스에 붙여넣습니다.</li>
+ <li><b>지우기</b>‘자료 모두 지우기’를 누르고, 내려받은 원본 파일도 지웁니다.</li></ol>
+ <div class="row" id="keyask" hidden><span class="st-chk">도서 ISBN 검색용 카카오 키가 아직 없습니다.</span><button id="gokey">키 넣기</button></div></details>
+ <div class="row noprint" style="margin-bottom:12px"><label>학교급 <select id="level"><option>중학교</option><option>고등학교</option><option>초등학교</option></select></label><span id="lvnote" class="sub"></span></div>
+ <div id="drop"><h2>나이스에서 내려받은 파일을 여기에 놓으세요</h2>
+  <div class="sub">엑셀(XLSX·XLS·CSV), 한글(HWPX), 워드(DOCX), PDF, TXT. 여러 개를 한 번에 올릴 수 있습니다.<br>파일은 이 컴퓨터의 브라우저 안에서만 읽으며, 어디에도 전송하거나 저장하지 않습니다.</div>
+  <div class="row"><button class="pri" id="pick">파일 선택</button><button id="paste">글 붙여넣기</button><button id="sample">가상 학생으로 시험해 보기</button></div>
+  <input type="file" id="file" multiple hidden accept=".xlsx,.xls,.csv,.hwpx,.docx,.pdf,.txt,.html,.htm"></div>
+ <div id="pastebox" class="block" hidden><div class="row" style="margin-bottom:8px"><label>영역 <select id="parea"></select></label><button class="pri" id="pgo">점검</button></div><textarea id="ptext" aria-label="점검할 글" placeholder="나이스 화면에서 복사한 글을 붙여넣으세요."></textarea></div>
+ <div id="files" class="block noprint"></div>
+ <div id="result" class="block" hidden>
+  <div class="row" style="justify-content:space-between"><h2 id="sum"></h2><div class="row noprint"><button id="xls">점검 결과 엑셀</button><button id="print">색깔 표시 그대로 인쇄</button><button id="wipe">자료 모두 지우기</button></div></div>
+  <div id="bookbar" class="noprint"></div>
+  <div class="chips" id="chips"></div>
+  <div class="row noprint"><select id="farea" aria-label="영역"></select><select id="fname" aria-label="점검 항목"></select><input type="search" id="fq" placeholder="번호·성명·과목 찾기" aria-label="찾기"><label><input type="checkbox" id="fall"> 이상 없는 기록도 보기</label><label><input type="checkbox" id="mask" checked> 성명 가리기</label></div>
+  <div id="list"></div></div>
+</section>
+<section id="t-books" hidden><h2>독서활동 ISBN 자동 확인</h2><p>파일을 올리면 ‘도서명(저자)’를 책 단위로 나누어 자동으로 검색합니다. 밖으로 나가는 것은 <b>도서명과 저자명뿐</b>이고, 학생 정보와 형식이 어긋난 글은 보내지 않습니다.</p>
+ <fieldset><legend>검색처</legend>
+ <p class="sub">위에서부터 차례로 찾습니다. 카카오 키를 넣으면 국내 도서가 훨씬 잘 찾아집니다. 키는 <b>developers.kakao.com → 내 애플리케이션 → 앱 키 → REST API 키</b>에서 무료로 발급받고 한 번만 넣으면 됩니다.</p>
+ <div class="row"><button id="lib">학교도서관 소장목록 넣기(독서로 엑셀)</button><span id="libn" class="sub">넣지 않아도 됩니다. 넣으면 인터넷 없이 먼저 대조합니다.</span><input type="file" id="libf" hidden accept=".xlsx,.xls,.csv"></div>
+ <div class="row" style="margin-top:10px"><label>카카오 REST API 키 <input type="password" id="kkey" autocomplete="off" size="34"></label><label>구글 도서 API 키(선택) <input type="password" id="gkey" autocomplete="off" size="24"></label></div>
+ <div class="row" style="margin-top:10px"><label><input type="checkbox" id="auto"> 올리면 자동으로 인터넷 검색</label><button id="rerun">다시 검색</button></div></fieldset>
+ <div id="bprog"></div><div class="row" style="margin-bottom:10px"><label><input type="checkbox" id="bbad" checked> 확인할 책만 보기</label></div><div class="scroll" id="btable"></div></section>
+<section id="t-rules" hidden><h2>학교 점검항목</h2><p class="sub">여기서 정한 기준은 이 컴퓨터의 브라우저에 저장됩니다(학생 자료는 저장하지 않습니다). ‘기준 파일로 내보내기’로 동료 교사에게 나누어 주면 모두 같은 기준으로 점검합니다.</p>
+ <div class="row" style="margin-bottom:16px"><button class="pri" id="rsave">저장하고 다시 점검</button><button id="rexp">기준 파일로 내보내기</button><button id="rimp">기준 파일 불러오기</button><button id="rreset">처음 값으로</button><input type="file" id="rfile" hidden accept=".json"></div>
+ <div class="two"><fieldset><legend>우리 학교를 알 수 있는 말</legend><p class="sub">학교명, 줄임말, 별칭, 재단명, 축제명. 한 줄에 하나씩</p><textarea id="s-identity"></textarea></fieldset>
+ <fieldset><legend>학교에서 점검할 표현</legend><p class="sub">쓰지 않기로 한 말. 한 줄에 하나씩</p><textarea id="s-ban"></textarea></fieldset>
+ <fieldset><legend>용어 통일</legend><p class="sub">‘틀린 말 → 바른 말’ 형식. 예: 학생자치회 → 학생회</p><textarea id="s-replace"></textarea></fieldset>
+ <fieldset><legend>허용할 말</legend><p class="sub">점검에서 빼 줄 영문·고유명사. 한 줄에 하나씩</p><textarea id="s-allow"></textarea></fieldset></div>
+ <fieldset><legend>최대 글자수 (한글 기준)</legend><div id="limnote"></div><div class="lim" id="lims"></div></fieldset>
+ <fieldset><legend>형식 점검</legend><div class="lim" id="fmts" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))"></div></fieldset>
+ <fieldset><legend>기재요령 점검항목</legend><div class="scroll"><table><thead><tr><th>사용</th><th>표시</th><th>항목</th><th>설명</th></tr></thead><tbody id="rtab"></tbody></table></div></fieldset></section>
+<section id="t-share" hidden><h2>동료 교사와 나누기</h2><p>아래 단추를 누르면 <b>지금의 학교 점검항목이 들어 있는 앱 파일</b>이 만들어집니다. 받은 사람은 파일을 열기만 하면 바로 쓸 수 있습니다. 올린 학생 자료는 들어가지 않습니다.</p>
+ <fieldset><legend>나눠 줄 파일</legend><div class="row"><label><input type="checkbox" id="shkey"> 내 카카오 키도 넣기</label><button class="pri" id="share">나눠 줄 파일 만들기</button></div>
+ <p class="sub" style="margin:10px 0 0">키를 넣으면 받은 사람은 키를 발급받지 않아도 됩니다. 대신 파일을 가진 사람은 누구나 키를 볼 수 있고, 하루 검색 한도를 함께 씁니다. <b>교내에서만 나눌 때</b> 넣고, 인터넷에 공개할 파일에는 넣지 마세요.</p></fieldset>
+ <h3>받은 사람에게 알려 주세요</h3><ul><li>메신저나 메일에서 바로 열지 말고, 컴퓨터에 저장한 뒤 크롬이나 엣지로 여세요.</li><li>점검은 각자 컴퓨터 안에서 이루어지므로 서로의 자료는 보이지 않습니다.</li></ul>
+ <details><summary class="sub">사용한 공개 소프트웨어</summary><p class="sub">SheetJS Community Edition (Apache-2.0, © SheetJS LLC), PDF.js (Apache-2.0, © Mozilla Foundation), Adobe CMap 자료 (BSD-3-Clause, © Adobe), fflate (MIT, © Arjun Barrett)</p><pre class="sub" style="white-space:pre-wrap"><!--LICENSES--></pre></details></section>
+<section id="t-priv" hidden><h2>개인정보를 이렇게 다룹니다</h2>
+ <div class="scroll"><table><tbody><tr><th>학생 자료</th><td>브라우저 메모리에서만 처리합니다. 서버가 없고, 창을 닫거나 ‘자료 모두 지우기’를 누르면 사라집니다. 30분 동안 쓰지 않아도 자동으로 지워집니다.</td></tr><tr><th>인터넷 전송</th><td>도서명과 저자명만 카카오·구글 도서 검색으로 보냅니다. 누가 읽었는지는 보내지 않습니다. 앱의 보안 설정이 그 밖의 주소로 나가는 연결을 브라우저 단계에서 막습니다.</td></tr><tr><th>이 컴퓨터에 저장</th><td>학교 점검항목과 도서 검색 키만 저장합니다.</td></tr><tr><th>인터넷 없이</th><td>자동 검색을 끄고 학교도서관 소장목록을 넣으면 완전히 오프라인으로 점검할 수 있습니다.</td></tr></tbody></table></div>
+ <h3 class="block">선생님이 지켜 주셔야 할 것</h3><ul><li>본인이 점검 권한을 가진 학생의 자료만, 학교 업무용 컴퓨터에서 사용하세요.</li><li>나이스에서 내려받은 원본과 점검 결과 파일은 점검이 끝나면 지우고 휴지통도 비우세요. 이 앱은 원본 파일을 지울 수 없습니다.</li><li>점검 결과 엑셀에는 학생의 기록 일부가 들어 있습니다. 메신저나 개인 메일로 보내지 마세요.</li><li>학교에 배포하기 전에 학교 개인정보 보호책임자(담당 부장)에게 확인받으세요.</li></ul>
+ <p class="sub">이 앱은 점검을 돕는 도구입니다. 최종 판단은 교사와 학교 학업성적관리위원회, 기재요령 원문에 따릅니다.</p></section>
+</main><div id="toast" role="status"></div>
+<script type="application/json" id="preset">null</script>
+<!--SCRIPTS-->
+</body></html>

@@ -1,0 +1,10 @@
+import fs from 'fs'; import { createHash } from 'crypto';
+const rd = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+const cm = {}; for (const n of ['Adobe-Korea1-UCS2','KSC-EUC-H','KSC-EUC-V','KSCms-UHC-H','KSCms-UHC-V','KSCms-UHC-HW-H','KSCms-UHC-HW-V','UniKS-UCS2-H','UniKS-UCS2-V','UniKS-UTF16-H','UniKS-UTF16-V']) cm[n] = fs.readFileSync(new URL(`node_modules/pdfjs-dist/cmaps/${n}.bcmap`, import.meta.url)).toString('base64');
+const js = ['node_modules/@e965/xlsx/dist/xlsx.full.min.js','node_modules/fflate/umd/index.js','node_modules/pdfjs-dist/legacy/build/pdf.min.js','node_modules/pdfjs-dist/legacy/build/pdf.worker.min.js'].map(rd);
+js.push('const CMAP_DATA=' + JSON.stringify(cm) + ';', rd('src/engine.js'), rd('src/rules.js'), rd('src/app.js'));
+const safe = js.map(s => s.replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--').replace(/\/\/# sourceMappingURL.*/g, ''));
+const hashes = safe.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ');
+const csp = `default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; img-src data:; connect-src https://dapi.kakao.com https://www.googleapis.com; form-action 'none'; base-uri 'none'`;
+const out = rd('src/app.html').replace('<!--CSP-->', () => `<meta http-equiv="Content-Security-Policy" content="${csp}">`).replace('<!--LICENSES-->', () => ['node_modules/pdfjs-dist/LICENSE', 'node_modules/pdfjs-dist/cmaps/LICENSE', 'node_modules/fflate/LICENSE'].map(rd).join('\n\n').replace(/&/g, '&amp;').replace(/</g, '&lt;')).replace('<!--SCRIPTS-->', () => safe.map(s => `<script>${s}</script>`).join('\n'));
+fs.mkdirSync(new URL('dist/', import.meta.url), { recursive: true }); fs.writeFileSync(new URL('dist/생기부_자체점검.html', import.meta.url), out); console.log((out.length / 1e6).toFixed(1) + 'MB');
