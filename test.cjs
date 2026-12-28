@@ -41,3 +41,5 @@ const vh=['번 호','성  명','학 년','일자 또는 기간','장소 또는 �
 const at=E.tableToRecords([['학교생활기록부 출결상황'],['번 호','성  명','학 년','수업일수','결 석','','','지 각','','','특기사항'],['','','','','질병','미인정','기타','질병','미인정','기타',''],['1','가나다','3','191','2','0','0','0','0','0','개근'],['2','라마바','3','191','0','0','1','0','0','0',''],['3','사아자','3','191','0','0','0','0','0','0','개근']]);E.checkAll(at,D);a.deepEqual(at.map(x=>x.findings.map(f=>f.sev).join()),['error','warn','']);
 a(chk('세특','규칙을 지키도록 지도함.').includes('교사 입장의 서술'));a(chk('세특','생각을 논리적으로 설명 함.').includes('띄어쓰기'));a(!chk('세특','노력을 함.').includes('띄어쓰기'));a(chk('세특','리더쉽을 발휘함.').includes('외래어 표기'));}
 console.log('ok');
+{const R=require('./src/report.js'),lib={strToU8:x=>x,zipSync:x=>x},z=R.build([],[{name:'목록',head:['구분','표현'],widths:[10,20],tint:[0,1],word:1,rows:[{kind:1,marks:[[0,2,'word']],v:['확인 필요'.normalize('NFD'),'개근']}]}],x=>x,lib),x=z['xl/worksheets/sheet1.xml'];
+require('assert')(x.includes('확인 필요')&&!/[\u1100-\u11ff]/.test(x)&&x.includes('FF7030A0'));}
