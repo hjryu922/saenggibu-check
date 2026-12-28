@@ -23,7 +23,7 @@ function unpack(o) {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...pack(), keys, preset: preset?.id, guideOpen })); } catch { toast('이 브라우저에서는 기준을 저장할 수 없습니다. 기준 파일로 내보내 주세요.'); } };
 unpack({});
 try { preset = JSON.parse($('preset').textContent); if (preset) { unpack(preset); if (preset.kakao) keys.kakao = preset.kakao; } } catch {}
-try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (!preset || o.preset === preset.id) unpack(o); for (const k in keys) if (o.keys?.[k] !== undefined && o.keys[k] !== '') keys[k] = o.keys[k]; guideOpen = o.guideOpen !== false; } } catch {}
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (!preset || o.preset === preset.id) unpack(o); for (const k in keys) if (o.keys?.[k] !== undefined && (o.keys[k] !== '' || !preset || o.preset === preset.id)) keys[k] = o.keys[k]; guideOpen = o.guideOpen !== false; } } catch {}
 
 /* ---------- 파일 읽기 ---------- */
 const decode = u8 => { try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { return new TextDecoder('euc-kr').decode(u8); } };
@@ -204,7 +204,7 @@ for (const i of ['farea', 'fname', 'fall', 'mask']) $(i).onchange = () => draw(t
 $('btable').addEventListener('click', e => { const k = e.target.dataset.mb; if (!k) return; const v = [...document.querySelectorAll('[data-mi]')].find(x => x.dataset.mi === k).value; if (!E.checkIsbn(v)) return toast('ISBN 번호가 맞지 않습니다. 13자리(978·979) 또는 10자리를 다시 확인하세요.'); cache.set(k, { status: 'manual', isbn: E.validIsbn(v) }); applyBooks(); drawBooks(); draw(); });
 $('bbad').onchange = drawBooks; $('rerun').onclick = () => lookup(true);
 $('auto').checked = keys.auto; $('auto').onchange = () => { keys.auto = $('auto').checked; save(); if (keys.auto) lookup(); };
-for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
+for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).addEventListener('paste', () => setTimeout(() => $(i).blur(), 0)); $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
 $('lib').onclick = () => $('libf').click(); $('libf').onchange = async e => { try { const x = e.target.files[0]; if (!x) return; lib = (await readRows(new Uint8Array(await x.arrayBuffer()), x.name.split('.').pop().toLowerCase())).flatMap(s => E.tableToBooks(s.rows)); $('libn').textContent = lib.length ? `소장도서 ${lib.length.toLocaleString()}권을 읽었습니다.` : '‘서명(자료명)’과 ‘저자’ 또는 ‘ISBN’ 열을 찾지 못했습니다.'; lookup(true); } catch { $('libn').textContent = '목록 파일을 읽지 못했습니다.'; } e.target.value = ''; };
 
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { const l = [...e.target.files]; e.target.value = ''; take(l); };
@@ -246,7 +246,7 @@ $('level').onchange = e => { readRules(); const { school, format } = cfg; unpack
 document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if (!t) return; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b === e.target)); document.querySelectorAll('main>section').forEach(s => s.hidden = s.id !== 't-' + t); if (t === 'books') drawBooks(); };
 drawRules();
 function keyAsk() { $('keyask').hidden = !!keys.kakao; $('shkey').disabled = !keys.kakao; }
-keyAsk(); $('gopriv').onclick = () => { document.querySelector('[data-t=priv]').click(); scrollTo(0, 0); }; $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('kkey').focus(); };
+keyAsk(); $('keyhelp').open = !keys.kakao; $('gopriv').onclick = () => { document.querySelector('[data-t=priv]').click(); scrollTo(0, 0); }; $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('keyhelp').open = true; scrollTo(0, 0); };
 $('guide').open = guideOpen; $('guide').ontoggle = () => { if (guideOpen !== $('guide').open) { guideOpen = $('guide').open; save(); } };
 $('share').onclick = () => {
   readRules(); save(); const p = { ...pack(), id: Date.now() + '-' + Math.random().toString(36).slice(2) }; if ($('shkey').checked && keys.kakao) p.kakao = keys.kakao;

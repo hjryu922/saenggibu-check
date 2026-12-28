@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-x3ah6WXLGgVy/gvfe7z9H7frYhNIaNkdAuazQ4nV704=' 'sha256-w7NPLp9edNTX1k4BysegwBlUxsQGQU1CGFx7U9aHXd8=' 'sha256-l4/RstE0qY6YlmGGqXd3vr+H2Odw2tqx7ONofiGlqmw=' 'sha256-OM3lMRlXuGvDZp+T59JWbeMzqQBV7WY1vvYNm/AOlvI=' 'sha256-0T9govdKb39TxT1nB6EPxf8rpOO1/3yp7vzily0bpkQ=' 'sha256-/EFiqeGjZitjo7blhwzyJgxDXtz4cOD30V4/l0Vc/K8=' 'sha256-QMd3CyLvLvIRB4KqL8WzUoEo5eMt1vup8KMTlOqgJi4=' 'sha256-pZpRNjzdGUPXa5CL91xmz5h2eFL8+OsI9hth11B0Nhw='; style-src 'unsafe-inline'; img-src data:; connect-src https://dapi.kakao.com https://www.googleapis.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-x3ah6WXLGgVy/gvfe7z9H7frYhNIaNkdAuazQ4nV704=' 'sha256-w7NPLp9edNTX1k4BysegwBlUxsQGQU1CGFx7U9aHXd8=' 'sha256-l4/RstE0qY6YlmGGqXd3vr+H2Odw2tqx7ONofiGlqmw=' 'sha256-OM3lMRlXuGvDZp+T59JWbeMzqQBV7WY1vvYNm/AOlvI=' 'sha256-0T9govdKb39TxT1nB6EPxf8rpOO1/3yp7vzily0bpkQ=' 'sha256-/EFiqeGjZitjo7blhwzyJgxDXtz4cOD30V4/l0Vc/K8=' 'sha256-QMd3CyLvLvIRB4KqL8WzUoEo5eMt1vup8KMTlOqgJi4=' 'sha256-BK6I4uUG74XELkmG7PL3viWBJD6JHTinBY0znGy7piY='; style-src 'unsafe-inline'; img-src data:; connect-src https://dapi.kakao.com https://www.googleapis.com; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>생기부 자체점검</title>
 <style>
@@ -81,7 +81,13 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
 </section>
 <section id="t-books" hidden><h2>독서활동 ISBN 자동 확인</h2><p>파일을 올리면 ‘도서명(저자)’를 책 단위로 나누어 자동으로 검색합니다. 밖으로 나가는 것은 <b>도서명과 저자명뿐</b>이고, 학생 정보와 형식이 어긋난 글은 보내지 않습니다.</p>
  <fieldset><legend>검색처</legend>
- <p class="sub">위에서부터 차례로 찾습니다. 카카오 키를 넣으면 국내 도서가 훨씬 잘 찾아집니다. 키는 <b>developers.kakao.com → 내 애플리케이션 → 앱 키 → REST API 키</b>에서 무료로 발급받고 한 번만 넣으면 됩니다.</p>
+ <p class="sub">학교도서관 목록, 카카오, 구글 순서로 찾습니다. 카카오 키는 필수가 아니지만, 없으면 국내 도서가 많이 빠져 ‘찾지 못함’이 늘어납니다.</p>
+ <details class="guide" id="keyhelp"><summary>카카오 키 넣는 방법 (무료, 처음 한 번만)</summary><ol>
+ <li><b>로그인</b><a href="https://developers.kakao.com" target="_blank" rel="noopener noreferrer">카카오 개발자 사이트</a>에 카카오 계정으로 로그인합니다.</li>
+ <li><b>앱 만들기</b>‘내 애플리케이션’에서 앱을 추가합니다. 이름은 자유롭게 정합니다.</li>
+ <li><b>키 복사</b>앱의 ‘앱 키’에서 <strong>REST API 키</strong>를 복사합니다. JavaScript 키나 어드민 키가 아닙니다.</li>
+ <li><b>붙여넣기</b>아래 ‘카카오 REST API 키’ 칸에 붙여넣으면 저장되고 검색이 시작됩니다.</li></ol>
+ <ul class="sub"><li>카카오 사이트의 메뉴 이름은 조금 다를 수 있습니다.</li><li>잘 되는지 보려면 점검 탭에서 ‘가상 학생으로 시험해 보기’를 눌러 ‘도서 6종 가운데 확인’ 뒤의 숫자가 1 이상인지 보세요. 키가 틀리면 안내 문구가 나옵니다.</li><li>키는 이 브라우저에 저장됩니다. 여러 사람이 쓰는 컴퓨터라면 다 쓴 뒤 칸을 비워 주세요. 키를 인터넷에 공개하지 마세요.</li><li>교내 동료에게는 ‘나누기’ 탭에서 키를 넣은 파일을 만들어 주면 따로 발급받지 않아도 됩니다.</li></ul></details>
  <div class="row"><button id="lib">학교도서관 소장목록 넣기(독서로 엑셀)</button><span id="libn" class="sub">넣지 않아도 됩니다. 넣으면 인터넷 없이 먼저 대조합니다.</span><input type="file" id="libf" hidden accept=".xlsx,.xls,.csv"></div>
  <div class="row" style="margin-top:10px"><label>카카오 REST API 키 <input type="password" id="kkey" autocomplete="off" size="34"></label><label>구글 도서 API 키(선택) <input type="password" id="gkey" autocomplete="off" size="24"></label></div>
  <div class="row" style="margin-top:10px"><label><input type="checkbox" id="auto"> 올리면 자동으로 인터넷 검색</label><button id="rerun">다시 검색</button></div></fieldset>
@@ -794,7 +800,7 @@ function unpack(o) {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...pack(), keys, preset: preset?.id, guideOpen })); } catch { toast('이 브라우저에서는 기준을 저장할 수 없습니다. 기준 파일로 내보내 주세요.'); } };
 unpack({});
 try { preset = JSON.parse($('preset').textContent); if (preset) { unpack(preset); if (preset.kakao) keys.kakao = preset.kakao; } } catch {}
-try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (!preset || o.preset === preset.id) unpack(o); for (const k in keys) if (o.keys?.[k] !== undefined && o.keys[k] !== '') keys[k] = o.keys[k]; guideOpen = o.guideOpen !== false; } } catch {}
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (!preset || o.preset === preset.id) unpack(o); for (const k in keys) if (o.keys?.[k] !== undefined && (o.keys[k] !== '' || !preset || o.preset === preset.id)) keys[k] = o.keys[k]; guideOpen = o.guideOpen !== false; } } catch {}
 
 /* ---------- 파일 읽기 ---------- */
 const decode = u8 => { try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { return new TextDecoder('euc-kr').decode(u8); } };
@@ -975,7 +981,7 @@ for (const i of ['farea', 'fname', 'fall', 'mask']) $(i).onchange = () => draw(t
 $('btable').addEventListener('click', e => { const k = e.target.dataset.mb; if (!k) return; const v = [...document.querySelectorAll('[data-mi]')].find(x => x.dataset.mi === k).value; if (!E.checkIsbn(v)) return toast('ISBN 번호가 맞지 않습니다. 13자리(978·979) 또는 10자리를 다시 확인하세요.'); cache.set(k, { status: 'manual', isbn: E.validIsbn(v) }); applyBooks(); drawBooks(); draw(); });
 $('bbad').onchange = drawBooks; $('rerun').onclick = () => lookup(true);
 $('auto').checked = keys.auto; $('auto').onchange = () => { keys.auto = $('auto').checked; save(); if (keys.auto) lookup(); };
-for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
+for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).addEventListener('paste', () => setTimeout(() => $(i).blur(), 0)); $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
 $('lib').onclick = () => $('libf').click(); $('libf').onchange = async e => { try { const x = e.target.files[0]; if (!x) return; lib = (await readRows(new Uint8Array(await x.arrayBuffer()), x.name.split('.').pop().toLowerCase())).flatMap(s => E.tableToBooks(s.rows)); $('libn').textContent = lib.length ? `소장도서 ${lib.length.toLocaleString()}권을 읽었습니다.` : '‘서명(자료명)’과 ‘저자’ 또는 ‘ISBN’ 열을 찾지 못했습니다.'; lookup(true); } catch { $('libn').textContent = '목록 파일을 읽지 못했습니다.'; } e.target.value = ''; };
 
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { const l = [...e.target.files]; e.target.value = ''; take(l); };
@@ -1017,7 +1023,7 @@ $('level').onchange = e => { readRules(); const { school, format } = cfg; unpack
 document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if (!t) return; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b === e.target)); document.querySelectorAll('main>section').forEach(s => s.hidden = s.id !== 't-' + t); if (t === 'books') drawBooks(); };
 drawRules();
 function keyAsk() { $('keyask').hidden = !!keys.kakao; $('shkey').disabled = !keys.kakao; }
-keyAsk(); $('gopriv').onclick = () => { document.querySelector('[data-t=priv]').click(); scrollTo(0, 0); }; $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('kkey').focus(); };
+keyAsk(); $('keyhelp').open = !keys.kakao; $('gopriv').onclick = () => { document.querySelector('[data-t=priv]').click(); scrollTo(0, 0); }; $('gokey').onclick = () => { document.querySelector('[data-t=books]').click(); $('keyhelp').open = true; scrollTo(0, 0); };
 $('guide').open = guideOpen; $('guide').ontoggle = () => { if (guideOpen !== $('guide').open) { guideOpen = $('guide').open; save(); } };
 $('share').onclick = () => {
   readRules(); save(); const p = { ...pack(), id: Date.now() + '-' + Math.random().toString(36).slice(2) }; if ($('shkey').checked && keys.kakao) p.kakao = keys.kakao;
