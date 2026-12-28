@@ -4,8 +4,8 @@ const $ = id => document.getElementById(id), E = Engine, KEY = 'saenggibu-check-
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const clone = o => JSON.parse(JSON.stringify(o));
 const SEV = { error: '기재 불가·오류', warn: '확인 필요', info: '형식·표기', school: '학교 기준', book: '독서·ISBN' }, ORDER = Object.keys(SEV);
-let cfg, keys = { kakao: '', google: '', auto: true }, preset = null, guideOpen = true, files = [], lib = [], cache = new Map(), shown = 40, on = new Set(ORDER), seq = 0, runId = 0;
-let tt; const toast = m => { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4500); };
+let cfg, keys = { kakao: '', google: '', auto: true }, preset = null, guideOpen = true, files = [], lib = [], libRaw = [], ckFilter = null, ckDone = new Set(), cache = new Map(), shown = 40, on = new Set(ORDER), seq = 0, runId = 0;
+let tt; const toast = (m, ms = 4500) => { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', ms); };
 
 /* 설정 저장: 학생 자료는 절대 넣지 않는다 */
 const pack = () => ({ v: 1, level: cfg.level, limits: cfg.limits, format: cfg.format, school: cfg.school, off: cfg.rules.filter(r => r.on === false).map(r => r.id), sev: Object.fromEntries(cfg.rules.map(r => [r.id, r.sev])) });
@@ -18,6 +18,7 @@ function unpack(o) {
   for (const k in cfg.format) if (typeof o.format?.[k] === 'boolean') cfg.format[k] = o.format[k];
   for (const k of ['identity', 'ban', 'allow']) if (o.school?.[k]) cfg.school[k] = strs(o.school[k]);
   if (Array.isArray(o.school?.replace)) cfg.school.replace = o.school.replace.filter(x => Array.isArray(x) && x.every(y => typeof y === 'string'));
+  cfg.school.checklist = Checklist.valid(o.school?.checklist);
   for (const r of cfg.rules) { if (o.off) r.on = !strs(o.off).includes(r.id); if (['error', 'warn', 'info'].includes(o.sev?.[r.id])) r.sev = o.sev[r.id]; }
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...pack(), keys, preset: preset?.id, guideOpen })); } catch { toast('이 브라우저에서는 기준을 저장할 수 없습니다. 기준 파일로 내보내 주세요.'); } };
@@ -46,29 +47,81 @@ function readXmlDoc(u8, ext) {
   return { tables, lines };
 }
 class CMaps { async fetch({ name }) { const b = CMAP_DATA[name]; if (!b) throw Error('cmap ' + name); return { cMapData: Uint8Array.from(atob(b), c => c.charCodeAt(0)), compressionType: 1 }; } }
-async function readPdf(u8) {
+const join = ln => { let s = '', e = null; for (const i of [...ln].sort((a, b) => a.x - b.x)) { if (e !== null && i.x - e > i.h * .2) s += ' '; s += i.s; e = i.x + i.w; } return s; };
+async function readPdf(u8, info) {
   const pdf = await pdfjsLib.getDocument({ data: u8, isEvalSupported: false, CMapReaderFactory: CMaps, useWorkerFetch: false, disableFontFace: true, useSystemFonts: false }).promise, lines = [];
   for (let p = 1; p <= pdf.numPages; p++) {
-    const it = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || 9 }));
+    const page = await pdf.getPage(p), it = (await page.getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || 9 }));
+    if (it.reduce((n, i) => n + i.s.length, 0) < 5) { // 글자가 없는 쪽은 스캔본: 그림으로 바꾸어 인식
+      const v = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(4, 2200 / Math.max(v.width, 1)) }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; toast(`스캔한 쪽의 글자를 인식하고 있습니다… ${p} / ${pdf.numPages}쪽`, 6e5); lines.push(...(await ocr(c, info)).map(text => ({ text, page: p }))); c.width = 0; continue;
+    }
+    if (info.grid) { const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; const { cells } = gridOf(c); c.width = 0;
+      if (cells.length) { for (let i = it.length - 1; i >= 0; i--) { const [x, y] = vp.convertToViewportPoint(it[i].x + Math.min(it[i].w, 4) / 2, it[i].y + it[i].h * .3), z = cells.find(q => x >= q.x - 3 && x <= q.x + q.w + 3 && y >= q.y - 3 && y <= q.y + q.h + 3); if (z) (z.it = z.it || []).push(...it.splice(i, 1)); }
+        for (const z of cells) { const o = []; for (const i of (z.it || []).sort((a, b) => b.y - a.y || a.x - b.x)) { const l = o.at(-1); l && Math.abs(l[0].y - i.y) <= i.h * .5 ? l.push(i) : o.push([i]); } z.text = o.map(join).join('\n'); } info.tables.push(...Grid.tables(cells).map(rows => ({ name: '표', rows }))); } }
     it.sort((a, b) => b.y - a.y || a.x - b.x); let ln = [];
-    const push = () => { if (!ln.length) return; ln.sort((a, b) => a.x - b.x); let s = '', e = null; for (const i of ln) { if (e !== null && i.x - e > i.h * .2) s += ' '; s += i.s; e = i.x + i.w; } lines.push({ text: s, page: p }); ln = []; };
+    const push = () => { if (!ln.length) return; lines.push({ text: join(ln), page: p }); ln = []; };
     for (const i of it) { if (ln.length && Math.abs(ln[0].y - i.y) > i.h * .5) push(); ln.push(i); } push();
   }
   await pdf.destroy(); return lines;
 }
+/* 그림 글자 인식: 엔진과 한국어 자료가 이 파일 안에 들어 있어 그림이 밖으로 나가지 않는다 */
+let ocrW = null;
+function gridOf(canvas) { const { width: W, height: H } = canvas, p = canvas.getContext('2d').getImageData(0, 0, W, H).data, a = new Uint8Array(W * H); for (let i = 0; i < a.length; i++) a[i] = (p[i * 4] * 3 + p[i * 4 + 1] * 6 + p[i * 4 + 2]) / 10; return Grid.find(a, W, H); }
+const b64 = id => fflate.gunzipSync(Uint8Array.from(atob($(id).textContent.trim()), c => c.charCodeAt(0)));
+async function ocr(canvas, info) {
+  if (!ocrW) {
+    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw Error('이 브라우저는 그림 글자 인식을 지원하지 않습니다. 브라우저나 휴대폰을 최신 버전으로 올리거나(아이폰은 iOS 16.4 이상) 엑셀·한글 파일을 올려 주세요.');
+    const url = URL.createObjectURL(new Blob([`const F0 = self.fetch; self.fetch = async (u, o) => !/traineddata/.test(u) ? F0(u, o) : new Response(Uint8Array.from(atob('${$('ocr-kor').textContent.trim()}'), c => c.charCodeAt(0)));\n`, b64('ocr-core'), '\n;', b64('ocr-worker')], { type: 'text/javascript' }));
+    try { ocrW = await Promise.race([Tesseract.createWorker('kor', 1, { workerPath: url, workerBlobURL: false, corePath: 'inline.js', cacheMethod: 'none', errorHandler: () => {} }), new Promise((_, no) => setTimeout(no, 6e4))]); }
+    catch { throw Error('그림 글자 인식을 시작하지 못했습니다. 브라우저를 최신 버전으로 올리거나 엑셀·한글 파일을 올려 주세요.'); } finally { URL.revokeObjectURL(url); }
+  }
+  info.ocr = true; info.conf = info.conf || [];
+  const say = async (c, psm) => { await ocrW.setParameters({ tessedit_pageseg_mode: psm }); const { data } = await ocrW.recognize(c); const t = data.text.split('\n').map(x => x.replace(/^[|\s]+|[|\s]+$/g, '')).filter(Boolean); if (t.length) info.conf.push(data.confidence); if (data.confidence < 85) (info.low = info.low || []).push(...t.map(x => E.squash(x)).filter(x => x.length > 1)); return t.map(x => x.replace(/[“”"*‘’'`]([가-힣A-Za-z ]{1,12})[”"’'`]/g, '‘$1’')); };
+  const W = canvas.width, H = canvas.height, g = canvas.getContext('2d'), { cells, wall, dark } = gridOf(canvas); if (!cells.length) return say(canvas, '6');
+  const im = g.getImageData(0, 0, W, H), px = im.data; for (let i = 0; i < W * H; i++) if (wall[i]) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; g.putImageData(im, 0, 0);
+  const c = document.createElement('canvas'), k = c.getContext('2d'); let n = 0;
+  for (const z of cells) { z.text = ''; n++; if (z.ink < 25) continue; if (n % 10 === 0) toast(`표의 글자를 칸별로 인식하고 있습니다… ${n} / ${cells.length}칸`, 6e5); const bs = Grid.bands(dark, wall, W, z), out = [];
+    for (const [y, hh] of bs) { c.width = z.w + 40; c.height = hh + 40; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); k.drawImage(canvas, z.x, y, z.w, hh, 20, 20, z.w, hh); out.push(...await say(c, bs.length > 1 ? '7' : '6')); } z.text = out.join('\n'); }
+  g.fillStyle = '#fff'; for (const z of cells) g.fillRect(z.x - 4, z.y - 4, z.w + 8, z.h + 8); info.tables.push(...Grid.tables(cells).map(rows => ({ name: `표 ${info.tables.length + 1}`, rows })));
+  return say(canvas, '6');
+}
+async function readImage(file, info) {
+  let bm; try { bm = await createImageBitmap(file); } catch { // 사파리의 HEIC 등은 img 로 한 번 더
+    const u = URL.createObjectURL(file), im = new Image(); im.src = u; try { await im.decode(); bm = { width: im.naturalWidth, height: im.naturalHeight, im, close: () => URL.revokeObjectURL(u) }; } catch { URL.revokeObjectURL(u); throw Error('이 그림은 브라우저가 열 수 없습니다. PNG나 JPG로 저장해 올려 주세요.'); } }
+  const k = Math.min(3, Math.max(1, 2000 / bm.width), 4500 / Math.max(bm.width, bm.height), Math.sqrt(12e6 / (bm.width * bm.height))), c = document.createElement('canvas'); c.width = bm.width * k; c.height = bm.height * k;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.filter = 'grayscale(1)'; g.imageSmoothingQuality = 'high'; g.drawImage(bm.im || bm, 0, 0, c.width, c.height); bm.close();
+  toast('그림 속 글자를 인식하고 있습니다. 조금 걸릴 수 있습니다…', 6e5); return (await ocr(c, info)).map(text => ({ text, page: 1 }));
+}
+/** 어떤 파일이든 {tables, lines, ocr} 로 읽는다. 학생 자료·체크리스트·도서목록이 모두 이것을 쓴다 */
+async function readAny(file, grid) {
+  if (file.size > 1e8) throw Error('100MB보다 큰 파일은 나누어 올려 주세요.');
+  let ext = (file.name || '').split('.').pop().toLowerCase(); const o = { tables: [], lines: [], ext, grid };
+  if (/^image\//.test(file.type) || /^(png|jpe?g|webp|bmp|gif|heic|heif|tiff?)$/.test(ext)) { o.lines = await readImage(file, o); if (!o.lines.length && !o.tables.length) throw Error('그림에서 글자를 찾지 못했습니다. 더 크고 선명한 그림을 올려 주세요.'); return sure(o); }
+  const u8 = new Uint8Array(await file.arrayBuffer()), zip = u8[0] === 0x50 && u8[1] === 0x4b;
+  if (ext === 'hwp' && zip) ext = 'hwpx';
+  if (['xlsx', 'xls', 'csv', 'html', 'htm'].includes(ext)) o.tables = await readRows(u8, ext);
+  else if (ext === 'hwp') { const d = Hwp.read(u8, XLSX.CFB, fflate.inflateSync); o.tables = d.tables.map((rows, i) => ({ name: `표 ${i + 1}`, rows })); o.lines = d.lines; }
+  else if (ext === 'hwpx' || ext === 'docx') { const d = readXmlDoc(u8, ext); o.tables = d.tables.map((rows, i) => ({ name: `표 ${i + 1}`, rows })); o.lines = d.lines; }
+  else if (ext === 'pdf') { o.lines = await readPdf(u8, o); if (!o.lines.length && !o.tables.length) throw Error('PDF에서 글자를 찾지 못했습니다.'); }
+  else if (ext === 'txt') o.lines = decode(u8).split(/\r?\n/).map(text => ({ text, page: 1 }));
+  else throw Error('지원하지 않는 형식입니다. 한글, PDF, 엑셀, 워드, 그림, TXT 파일을 올려 주세요.');
+  return sure(o);
+}
+function sure(o) {
+  if (o.ocr && confOf(o) < 45) throw Error('그림이 흐리거나 글자가 작아 제대로 읽지 못했습니다. 더 크고 선명한 그림이나 엑셀·한글 파일을 올려 주세요.');
+  return o;
+}
+const confOf = o => o.conf?.length ? Math.round(o.conf.reduce((a, b) => a + b, 0) / o.conf.length) : 0;
+const errMsg = e => /password|encrypt/i.test(e.message) ? '암호가 걸린 파일입니다. 암호를 푼 뒤 올려 주세요.' : /[가-힣]/.test(e.message) ? e.message : '파일을 읽지 못했습니다. 손상되었거나 형식이 다를 수 있습니다.';
+const ocrNote = o => `그림에서 글자를 인식한 결과입니다(인식 신뢰도 약 ${confOf(o)}%). 잘못 읽은 글자가 있을 수 있으니 원본과 견주어 보세요.`;
 async function load(file) {
-  const ext = file.name.split('.').pop().toLowerCase(), f = { id: ++seq, name: file.name, tables: [], records: [], note: '' };
+  const f = { id: ++seq, name: file.name || '붙여넣은 그림', tables: [], records: [], note: '' };
   try {
-    if (file.size > 1e8) throw Error('100MB보다 큰 파일은 나누어 올려 주세요.');
-    if (ext === 'hwp') throw Error('HWP는 읽을 수 없습니다. 한글에서 ‘다른 이름으로 저장 → HWPX’로 바꾸거나 나이스에서 엑셀로 내려받아 주세요.');
-    const u8 = new Uint8Array(await file.arrayBuffer());
-    if (['xlsx', 'xls', 'csv', 'html', 'htm'].includes(ext)) f.tables = await readRows(u8, ext);
-    else if (ext === 'hwpx' || ext === 'docx') { const d = readXmlDoc(u8, ext); f.tables = d.tables.map((rows, i) => ({ name: `표 ${i + 1}`, rows })); f.lines = d.lines; }
-    else if (ext === 'pdf') { f.lines = await readPdf(u8); f.note = 'PDF는 줄바꿈이 섞여 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.'; if (!f.lines.length) throw Error('글자가 없는 PDF(스캔본)입니다. 나이스에서 엑셀로 내려받아 주세요.'); }
-    else if (ext === 'txt') f.lines = decode(u8).split(/\r?\n/).map(text => ({ text, page: 1 }));
-    else throw Error('지원하지 않는 형식입니다.');
-    build(f);
-  } catch (e) { f.err = /password|encrypt|암호/i.test(e.message) ? '암호가 걸린 파일입니다. 암호를 푼 뒤 올려 주세요.' : /[가-힣]/.test(e.message) ? e.message : '파일을 읽지 못했습니다. 손상되었거나 형식이 다를 수 있습니다.'; }
+    const o = await readAny(file); f.tables = o.tables; f.lines = o.lines; f.ocr = o.ocr; f.low = o.low || []; f.poor = o.ocr && confOf(o) < 80;
+    if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈이 섞여 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.';
+    build(f); if (!f.records.length && !f.map) f.err = '점검할 기록을 찾지 못했습니다.';
+  } catch (e) { f.err = errMsg(e); }
   files.push(f);
 }
 function build(f) {
@@ -76,14 +129,15 @@ function build(f) {
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
   finish(f);
 }
-function finish(f) { f.records.forEach(r => { r.id = ++seq; r.file = f.name; r.orig = r.text; r.done = new Set(); if (f.area) r.area = f.area; }); f.map = !f.records.length && f.tables.length > 0; }
+function finish(f) { if (f.ocr) for (const r of f.records) { r.exact = false; r.ocr = true; { const q = E.squash(r.text).replace(/[“”"*‘’'`]/g, ''); r.low = f.poor || f.low.some(x => q.includes(x.replace(/[“”"*‘’'`]/g, ''))); } r.text = r.text.replace(/\)\s*\n/g, ')\u0000').replace(/\n/g, ' ').replace(/\u0000/g, '\n'); } f.records.forEach(r => { r.id = ++seq; r.file = f.name; r.orig = r.text; r.done = new Set(); if (f.area) r.area = f.area; }); f.map = !f.records.length && f.tables.length > 0; }
 const all = () => files.flatMap(f => f.records);
+function recheck() { E.checkAll(all(), cfg); for (const r of all()) { r.findings.push(...Checklist.check(r, cfg.school.checklist)); if (r.low) r.findings.push({ start: 0, end: 0, q: '', sev: 'warn', name: '글자 인식 불확실', msg: '그림이 흐리거나 글자가 작아 제대로 읽지 못했을 수 있습니다. 이 기록은 걸린 것이 없어도 원본을 직접 확인해 주세요.', basis: '' }); r.findings.sort((a, b) => a.start - b.start); } }
 
 async function take(list) {
   $('sum').textContent = ''; toast('파일을 읽고 있습니다…'); await new Promise(r => setTimeout(r, 30));
-  for (const x of list) await load(x); run();
+  for (const x of list) await load(x); $('toast').textContent = ''; run();
 }
-function run() { E.checkAll(all(), cfg); drawFiles(); applyBooks(); draw(true); if (all().some(r => r.area === '독서')) lookup(); }
+function run() { ckFilter = null; recheck(); drawFiles(); applyBooks(); draw(true); if (all().some(r => r.area === '독서')) lookup(); }
 
 /* ---------- 도서 조회 ---------- */
 const bkey = b => E.normT(b.title) + '|' + E.squash(b.author).toLowerCase();
@@ -108,7 +162,7 @@ const RANK = { ok: 5, noisbn: 2, author: 4, title: 3, none: 1, err: 0 };
 async function lookupOne(b) {
   let best = null; const errs = [], pool = [];
   const use = (r, src) => { r.src = src; if (!best || RANK[r.status] > RANK[best.status]) best = r; };
-  pool.push(...lib); if (lib.length) use(E.matchBook(b, lib), '학교도서관 목록');
+  const own = lib.concat(E.rawMatch(b, libRaw)); pool.push(...own); if (own.length) use(E.matchBook(b, own), '학교도서관 목록');
   if (best?.status !== 'ok' && keys.auto) for (const s of ['kakao', 'google']) {
     if (s === 'kakao' && !keys.kakao) continue;
     try { const got = await SRC[s](b); pool.push(...got); use(E.matchBook(b, got), s === 'kakao' ? '카카오' : '구글 도서'); } catch (e) { errs.push([s, ['key', 'quota'].includes(e.message) ? e.message : 'net']); }
@@ -150,7 +204,7 @@ function drawBooks() {
 
 /* ---------- 화면 ---------- */
 const label = r => { const n = $('mask').checked ? E.maskName(r.name) : r.name; return [r.grade && r.cls ? `${r.grade}-${r.cls}` : '', r.no && `${r.no}번`, n].filter(Boolean).join(' ') || r.where; };
-const visF = r => r.findings.filter(f => on.has(f.sev) && (!$('fname').value || f.name === $('fname').value));
+const visF = r => r.findings.filter(f => on.has(f.sev) && (!ckFilter || Checklist.hits(ckFilter, r, f)) && (!$('fname').value || f.name === $('fname').value));
 const hideNames = s => { if (!$('mask').checked) return s; for (const n of new Set(all().map(r => r.name))) if (n && n.length > 2) s = s.replaceAll(n, E.maskName(n)); return s; };
 function paint(r, fs) {
   const T = r.text, cut = new Set([0, T.length]), xs = fs.filter(f => f.end > f.start); xs.forEach(f => { cut.add(f.start); cut.add(f.end); });
@@ -160,11 +214,11 @@ function paint(r, fs) {
 }
 const cite = s => `${s.title}(${s.author})`;
 const sugHtml = (sug, start, key) => (sug || []).map((s, i) => `<div class="sug"><div><b>${h(cite(s))}</b><span class="sub">${h([s.publisher, 'ISBN ' + s.isbn].filter(Boolean).join(' · '))}</span></div><button class="noprint" ${key === undefined ? `data-a="book" data-st="${start}"` : `data-bk="${h(key)}"`} data-i="${i}">${key === undefined ? '이 표기로 바꾸기' : '모두 바꾸기'}</button></div>`).join('');
-const fk = f => f.name + '|' + f.q;
+const fk = f => f.name + '|' + f.q + (f.ck ? '|' + f.msg : '');
 function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
   return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${r.term ? ` · ${h(r.term.replace(/학기/, ''))}학기` : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
-  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}</li>`).join('') : '<li class="st-ok">이상 없음</li>'}</ul></div>
+  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
   <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">띄어쓰기·용어 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
@@ -174,7 +228,7 @@ function draw(reset) {
   const bad = rs.filter(r => r.findings.length).length; $('sum').textContent = `기록 ${rs.length.toLocaleString()}건 중 ${bad.toLocaleString()}건에 살펴볼 곳이 있습니다`;
   $('chips').innerHTML = ORDER.map(s => `<button class="chip ${s}" data-s="${s}" aria-pressed="${on.has(s)}">${SEV[s]}<b>${n[s].toLocaleString()}</b></button>`).join('');
   opts($('farea'), '모든 영역', E.AREAS.filter(a => rs.some(r => r.area === a)).map(a => [a, E.AREA_NAME[a]])); opts($('fname'), '모든 점검 항목', [...names].sort((a, b) => b[1] - a[1]).map(([k, c]) => [k, `${k} (${c})`]));
-  const q = $('fq').value.trim(), v = rs.filter(r => (!$('farea').value || r.area === $('farea').value) && (!q || [r.name, r.subject, r.no + '번', r.no].some(x => x && (x === q || (q.length > 1 && x.includes(q))))) && (visF(r).length || ($('fall').checked && !r.findings.length)));
+  const q = $('fq').value.trim(), v = rs.filter(r => (!$('farea').value || r.area === $('farea').value) && (!q || [r.name, r.subject, r.no + '번', r.no].some(x => x && (x === q || (q.length > 1 && x.includes(q))))) && (visF(r).length || ($('fall').checked && !ckFilter && !r.findings.length))); drawCkBox();
   $('list').innerHTML = v.slice(0, shown).map(recHtml).join('') + (v.length > shown ? `<div class="row noprint" style="justify-content:center;margin-top:16px"><button id="more">더 보기 (${(v.length - shown).toLocaleString()}건 남음)</button></div>` : '') + (v.length ? '' : '<p class="block">조건에 맞는 기록이 없습니다.</p>');
 }
 function drawFiles() {
@@ -201,22 +255,29 @@ $('list').addEventListener('click', async e => {
   if (a === 'apply') r.text = el.querySelector('textarea').value; if (a === 'undo') r.text = r.orig;
   if (a === 'fix') r.text = E.applyFixes(r.text, r.findings.filter(f => !f.ask));
   if (a === 'book') { const f = r.findings.find(x => x.isbn && x.start == e.target.dataset.st), s = f?.sug[e.target.dataset.i]; if (!s) return; r.text = r.text.slice(0, f.start) + cite(s) + r.text.slice(f.end); r.edit = false; }
-  if (['apply', 'undo', 'fix', 'book'].includes(a)) { E.checkAll(all(), cfg); applyBooks(); if (r.area === '독서') lookup(); }
+  if (['apply', 'undo', 'fix', 'book'].includes(a)) { recheck(); applyBooks(); if (r.area === '독서') lookup(); }
   const y = el.getBoundingClientRect().top; draw(); drawBooks(); const n = document.querySelector(`[data-r="${r.id}"]`); if (n) scrollBy(0, n.getBoundingClientRect().top - y);
 });
 for (const i of ['farea', 'fname', 'fall', 'mask']) $(i).onchange = () => draw(true); $('fq').oninput = () => draw(true);
 $('btable').addEventListener('click', e => {
   if (e.target.dataset.bk !== undefined) { const key = e.target.dataset.bk, s = cache.get(key)?.sug?.[e.target.dataset.i]; if (!s) return; let n = 0;
     for (const r of all()) { const hit = (r.books || []).filter(b => bkey(b) === key).sort((a, b) => b.start - a.start); for (const b of hit) r.text = r.text.slice(0, b.start) + cite(s) + r.text.slice(b.end); if (hit.length) n++; }
-    E.checkAll(all(), cfg); applyBooks(); draw(); lookup(); return toast(`${n}명의 기록을 ‘${cite(s)}’(으)로 바꾸었습니다. 점검 탭에서 고친 글을 복사하거나 엑셀로 내려받으세요.`); }
+    recheck(); applyBooks(); draw(); lookup(); return toast(`${n}명의 기록을 ‘${cite(s)}’(으)로 바꾸었습니다. 점검 탭에서 고친 글을 복사하거나 엑셀로 내려받으세요.`); }
   const k = e.target.dataset.mb; if (!k) return; const v = [...document.querySelectorAll('[data-mi]')].find(x => x.dataset.mi === k).value; if (!E.checkIsbn(v)) return toast('ISBN 번호가 맞지 않습니다. 13자리(978·979) 또는 10자리를 다시 확인하세요.'); cache.set(k, { status: 'manual', isbn: E.validIsbn(v) }); applyBooks(); drawBooks(); draw(); });
 $('bbad').onchange = drawBooks; $('rerun').onclick = () => lookup(true);
 $('auto').checked = keys.auto; $('auto').onchange = () => { keys.auto = $('auto').checked; save(); if (keys.auto) lookup(); };
 for (const [i, k] of [['kkey', 'kakao'], ['gkey', 'google']]) { $(i).value = keys[k]; $(i).addEventListener('paste', () => setTimeout(() => $(i).blur(), 0)); $(i).onchange = () => { keys[k] = $(i).value.trim(); save(); keyAsk(); lookup(true); }; }
-$('lib').onclick = () => $('libf').click(); $('libf').onchange = async e => { try { const x = e.target.files[0]; if (!x) return; lib = (await readRows(new Uint8Array(await x.arrayBuffer()), x.name.split('.').pop().toLowerCase())).flatMap(s => E.tableToBooks(s.rows)); $('libn').textContent = lib.length ? `소장도서 ${lib.length.toLocaleString()}권을 읽었습니다.` : '‘서명(자료명)’과 ‘저자’ 또는 ‘ISBN’ 열을 찾지 못했습니다.'; lookup(true); } catch { $('libn').textContent = '목록 파일을 읽지 못했습니다.'; } e.target.value = ''; };
+$('lib').onclick = () => $('libf').click(); $('libf').onchange = async e => { const x = e.target.files[0]; if (!x) return; try { const o = await readAny(x); lib = o.tables.flatMap(t => E.tableToBooks(t.rows)); libRaw = lib.length ? [] : E.linesToBooks(o.lines); $('toast').textContent = ''; const n = lib.length + libRaw.length; $('libn').textContent = n ? `소장도서 ${n.toLocaleString()}권을 읽었습니다.` : '‘서명(자료명)’과 ‘저자’ 또는 ‘ISBN’ 열을 찾지 못했습니다. 엑셀 목록을 권합니다.'; lookup(true); } catch (er) { $('toast').textContent = ''; $('libn').textContent = errMsg(er); } e.target.value = ''; };
 
+// 휴대폰: 아이폰은 accept 에 모르는 확장자(HWP)가 있으면 파일을 고르지 못하게 하므로 뺀다
+const phone = matchMedia('(pointer: coarse)').matches; $('phone').hidden = !phone;
+if (phone) for (const i of ['file', 'libf', 'ckfile', 'rfile']) $(i).removeAttribute('accept');
+const inapp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent); $('inapp').hidden = !inapp;
+if (/KAKAOTALK/i.test(navigator.userAgent)) { $('openout').hidden = false; $('openout').href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); }
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { const l = [...e.target.files]; e.target.value = ''; take(l); };
-addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('on'); }); addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('on'); }); addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('on'); if (e.dataTransfer.files.length) take([...e.dataTransfer.files]); });
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('on'); }); addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('on'); }); addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('on'); route([...e.dataTransfer.files]); });
+addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length) { e.preventDefault(); route(l); } });
+function route(l) { if (!l.length) return; if (!$('t-rules').hidden) return importCk(l); if ($('t-check').hidden) document.querySelector('[data-t=check]').click(); take(l); }
 $('parea').innerHTML = E.AREAS.map(a => `<option value="${a}">${E.AREA_NAME[a]}</option>`).join('');
 $('paste').onclick = () => { $('pastebox').hidden = !$('pastebox').hidden; if (!$('pastebox').hidden) $('ptext').focus(); };
 $('pgo').onclick = () => { const text = $('ptext').value.trim(); if (!text) return; const f = { id: ++seq, name: '붙여넣은 글', tables: [], records: [{ grade: '', cls: '', no: '', name: '', term: '', subject: '', area: $('parea').value, text, where: '붙여넣은 글', exact: true }] }; finish(f); files.push(f); run(); $('ptext').value = ''; };
@@ -224,7 +285,7 @@ $('sample').onclick = () => {
   const s = [['번호', '성명', '과목', '세부능력 및 특기사항'], ['1', '가나다', '공통국어1', '비유와 상징을 활용한 시 창작 활동에서 자신의 경험을 바탕으로 일상의 소재를 새롭게 해석함.  모둠 토의에서 다른 의견을 경청하고 근거를 들어 조율하는 태도가 돋보임.'], ['2', '라마바', '공통영어1', '토익 900점을 받을 만큼 뛰어난 실력을 갖추고 있으며 유튜브 영상을 활용하여 발표하였다. 의사인 아버지의 영향으로 의학 기사를 꾸준히 읽음.'], ['3', '사아자', '통합과학1', '산과 염기의 성질을 탐구하는 실험에서 변인을 정확히 통제함. 라마바 학생은 결과를 그래프로 정리하여 발표함.★']];
   const b = [['번호', '성명', '과목', '독서활동 상황'], ['1', '가나다', '공통국어1', '데미안(헤르만 헤세), 아몬드(손원평)'], ['2', '라마바', '통합과학1', '이기적 유전자(리처드 도킨스), 총, 균, 쇠(재레드 다이아몬드), 과학동아(동아사이언스)'], ['3', '사아자', '통합사회1', '정의란 무엇인가(마이클 센델), 책 읽기를 매우 좋아함']];
   const f = { id: ++seq, name: '가상 학생 예시', tables: [{ name: '세특', rows: s }, { name: '독서', rows: b }] }; build(f); files.push(f); run(); };
-function wipe() { runId++; files = []; prog = null; cache.clear(); $('fq').value = $('ptext').value = ''; for (const i of ['list', 'chips', 'files', 'btable', 'bookbar', 'bprog', 'farea', 'fname']) $(i).innerHTML = ''; $('sum').textContent = ''; $('result').hidden = true; }
+function wipe() { runId++; ckFilter = null; ckDone.clear(); ocrW?.terminate(); ocrW = null; files = []; prog = null; cache.clear(); $('fq').value = $('ptext').value = ''; for (const i of ['list', 'chips', 'files', 'btable', 'bookbar', 'bprog', 'farea', 'fname', 'ckbox']) $(i).innerHTML = ''; $('sum').textContent = ''; $('result').hidden = true; }
 $('wipe').onclick = () => { wipe(); toast('올린 자료를 모두 지웠습니다. 내려받은 원본 파일은 따로 지워 주세요.'); };
 let idle = Date.now(); for (const ev of ['pointerdown', 'keydown', 'scroll', 'pointermove']) addEventListener(ev, () => idle = Date.now(), { passive: true }); setInterval(() => { if (files.length && Date.now() - idle > 18e5) { wipe(); toast('30분 동안 사용하지 않아 자료를 지웠습니다.'); } }, 3e4);
 $('print').onclick = () => { shown = 1e9; draw(); print(); shown = 40; draw(); };
@@ -238,16 +299,59 @@ $('xls').onclick = () => {
   for (const r of rs) for (const f of r.findings) if (!r.done.has(fk(f))) rows.push([...idCols(r), E.AREA_NAME[r.area], r.subject, SEV[f.sev], f.name, m(f.q), f.sug?.[0] ? cite(f.sug[0]) : f.fix === undefined ? '' : f.fix.trim() ? f.fix : '한 칸으로 줄이기', f.msg, f.basis, r.file, r.where]);
   sheet(wb, '수정할 항목', [...ID, '영역', '과목', '구분', '점검 항목', '고칠 부분', '이렇게 바꾸기', '설명', '근거', '파일', '위치'], rows, [...IW, 22, 14, 13, 16, 38, 34, 48, 30, 18, 12]);
   bookSheet(wb);
+  if (cfg.school.checklist.length) sheet(wb, '학교 체크리스트', ['항목', '영역', '점검 방법', '기준', '결과', '직접 확인함'], ckItems().map(it => { const z = ckState(it); return [it.text, it.area ? E.AREA_NAME[it.area] : '전체', Checklist.TYPES[it.type], it.value, z.label + (z.note ? ` (${z.note})` : ''), it.type === 'manual' && ckDone.has(it.id) ? 'O' : '']; }), [60, 22, 18, 24, 34, 12]);
   sheet(wb, '고친 글', [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], rs.filter(r => r.text !== r.orig).map(r => [...idCols(r), E.AREA_NAME[r.area], r.subject, r.term, r.text, r.orig, E.bytes(r.text)]), [...IW, 22, 14, 6, 80, 80, 8]);
   XLSX.writeFile(wb, '생기부 수정할 항목.xlsx'); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
 };
 $('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); const wb = XLSX.utils.book_new(); bookSheet(wb); XLSX.writeFile(wb, '도서 수정 목록.xlsx'); };
+
+/* ---------- 학교 체크리스트 ---------- */
+const ckItems = () => cfg.school.checklist.filter(x => x.on !== false);
+const EXACT = ['글자수', '띄어쓰기', '문장부호'];
+function ckState(it) {
+  if (it.type === 'manual') return { label: ckDone.has(it.id) ? '확인함' : '선생님이 직접 확인', cls: ckDone.has(it.id) ? 'ok' : 'chk' };
+  const rs = all().filter(r => r.text && (!it.area || r.area === it.area)), nm = Checklist.names(it);
+  if (it.type === 'link' ? !nm.length : !it.value) return { label: '점검할 기준이 비어 있음', cls: 'chk' };
+  if (it.type === 'link' && nm.every(n => cfg.rules.some(r => r.name === n && r.on === false))) return { label: '연결된 점검항목이 꺼져 있음', cls: 'chk' };
+  if (it.type === 'link' && it.value.trim() === '독서·ISBN' ? !rs.some(r => r.area === '독서') : !rs.length) return { label: '올린 자료에 해당 기록 없음', cls: 'chk' };
+  let n = 0; const who = new Set(); for (const r of all()) { const k = r.findings.filter(f => Checklist.hits(it, r, f)).length; if (k) { n += k; who.add([r.grade, r.cls, r.no, r.name].join('|')); } }
+  const blind = ['max', 'min'].includes(it.type) || it.value.split(',').some(x => EXACT.includes(x.trim())) ? rs.filter(r => !r.exact).length : 0;
+  return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : blind === rs.length && blind ? '확인하지 못함' : '걸린 것 없음', cls: n ? 'bad' : blind ? 'chk' : 'ok', n, note: blind ? 'PDF·그림은 글자수·띄어쓰기를 볼 수 없음' : '' };
+}
+function drawCkBox() {
+  const its = ckItems(); if (!its.length) { $('ckbox').innerHTML = '<p class="sub">학교 체크리스트를 넣으면 항목별 결과가 여기에 나옵니다. <button class="link" data-ckgo>체크리스트 넣기</button></p>'; return; }
+  const open = $('ckbox').querySelector('details')?.open ?? true;
+  $('ckbox').innerHTML = `<details class="guide" ${open ? 'open' : ''}><summary>학교 체크리스트 결과 (${its.length}개 항목)</summary>${ckFilter ? `<p style="margin-top:8px"><b>‘${h(ckFilter.text)}’</b>에 걸린 것만 보고 있습니다. <button data-ckall>모두 보기</button></p>` : ''}<div class="scroll" style="margin-top:8px"><table><thead><tr><th>결과</th><th>항목</th><th>영역</th></tr></thead><tbody>${its.map(it => { const z = ckState(it); return `<tr><td>${it.type === 'manual' ? `<label class="st-${z.cls}"><input type="checkbox" data-ckd="${it.id}" ${ckDone.has(it.id) ? 'checked' : ''}> ${z.label}</label>` : z.n ? `<button class="st-bad" data-ckf="${it.id}">${z.label} 보기</button>` : `<span class="st-${z.cls}">${z.label}</span>`}${z.note ? `<div class="sub">${z.note}</div>` : ''}</td><td>${h(it.text)}</td><td>${it.area ? h(E.AREA_NAME[it.area]) : '전체'}</td></tr>`; }).join('')}</tbody></table></div></details>`;
+}
+$('ckbox').addEventListener('click', e => { const d = e.target.dataset; if (d.ckgo !== undefined) { document.querySelector('[data-t=rules]').click(); scrollTo(0, 0); }
+  if (d.ckf) { ckFilter = cfg.school.checklist.find(x => x.id === d.ckf); on = new Set(ORDER); $('farea').value = $('fname').value = $('fq').value = ''; draw(true); $('chips').scrollIntoView({ block: 'start' }); } if (d.ckall !== undefined) { ckFilter = null; draw(true); }
+  if (d.ckd) { ckDone.has(d.ckd) ? ckDone.delete(d.ckd) : ckDone.add(d.ckd); drawCkBox(); } });
+const VHINT = { ban: '최고, 천재적', must: '협력', replace: '학생자치회 → 학생회', max: '300', min: '150', link: '글자수, 띄어쓰기' };
+function drawCk() {
+  const L = cfg.school.checklist, bad = it => it.type !== 'manual' && (it.type === 'link' ? !Checklist.names(it).length : it.type === 'replace' ? !/\S\s*(→|->|=>)\s*\S/.test(it.value) : /max|min/.test(it.type) ? !(+it.value > 0) : !it.value.trim());
+  $('ckn').textContent = L.length ? `${L.length}개 항목: 앱이 점검 ${L.filter(x => x.type !== 'manual' && !bad(x)).length}개, 선생님이 직접 확인 ${L.filter(x => x.type === 'manual').length}개` : '';
+  $('ckempty').hidden = !!L.length; $('ckwrap').hidden = !L.length;
+  $('cktab').innerHTML = L.map((it, i) => `<tr data-ci="${i}"><td><input type="checkbox" data-ck="on" aria-label="사용" ${it.on === false ? '' : 'checked'}></td><td><textarea data-ck="text" id="ckt-${i}" rows="2" aria-label="항목">${h(it.text)}</textarea></td><td><select data-ck="area" aria-label="영역"><option value="">전체</option>${E.AREAS.slice(0, -1).map(a => `<option value="${a}" ${it.area === a ? 'selected' : ''}>${E.AREA_NAME[a]}</option>`).join('')}</select></td><td><select data-ck="type" aria-label="점검 방법">${Object.entries(Checklist.TYPES).map(([k, v]) => `<option value="${k}" ${it.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${it.type === 'manual' ? '' : `<input type="text" data-ck="value" aria-label="기준" placeholder="예: ${VHINT[it.type]}" ${it.type === 'link' ? 'list="cktopics"' : ''} value="${h(it.value)}" style="margin-top:4px;width:100%">`}${bad(it) ? '<div class="st-chk">기준을 적어 주세요.</div>' : ''}</td><td><button data-ckx="${i}">삭제</button></td></tr>`).join('');
+}
+const ckSave = () => { save(); drawCk(); if (files.length) { ckFilter = null; recheck(); applyBooks(); draw(true); } };
+$('cktab').addEventListener('change', e => { const k = e.target.dataset.ck, it = cfg.school.checklist[e.target.closest('tr')?.dataset.ci]; if (!k || !it) return; it[k] = k === 'on' ? e.target.checked : e.target.value; if (k === 'type') it.value = Checklist.interpret(it.text).type === it.type ? Checklist.interpret(it.text).value : ''; ckSave(); });
+$('cktab').addEventListener('click', e => { const i = e.target.dataset.ckx; if (i !== undefined) { cfg.school.checklist.splice(+i, 1); ckSave(); } });
+$('ckadd').onclick = () => { cfg.school.checklist.push(...Checklist.valid([{ text: '새 항목', type: 'ban', value: '' }])); ckSave(); const t = $('ckt-' + (cfg.school.checklist.length - 1)); t.focus(); t.select(); };
+let clr = 0; $('ckclear').onclick = () => { if (Date.now() - clr > 5000) { clr = Date.now(); return toast('한 번 더 누르면 체크리스트를 모두 지웁니다.'); } clr = 0; cfg.school.checklist = []; ckSave(); toast('체크리스트를 비웠습니다.'); };
+async function importCk(list) {
+  const msg = [], have = new Set(cfg.school.checklist.map(x => x.area + E.squash(x.text))); toast('체크리스트를 읽고 있습니다…', 6e5);
+  for (const x of list) { try { const o = await readAny(x, true), it = Checklist.valid(Checklist.extract({ tables: o.tables.map(t => t.rows), lines: o.lines })).filter(y => { const k = y.area + E.squash(y.text); return !have.has(k) && have.add(k); }); cfg.school.checklist.push(...it); msg.push(`${x.name || '그림'}: ${it.length ? `새 항목 ${it.length}개를 읽었습니다. 아래에서 영역과 점검 방법이 맞는지 확인해 주세요.` : '새로 넣을 점검 항목을 찾지 못했습니다.'}${o.ocr ? ' ' + ocrNote(o) : ''}`); } catch (e) { msg.push(`${x.name}: ${errMsg(e)}`); } }
+  $('toast').textContent = ''; $('ckmsg').textContent = msg.join('\n'); $('ckmsg').hidden = false; ckSave();
+}
+$('ckpick').onclick = () => $('ckfile').click(); $('ckfile').onchange = e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) importCk(l); };
+$('cktopics').innerHTML = Checklist.TOPICS.map(t => `<option value="${h(t[0])}">`).join('');
 
 /* ---------- 기준 ---------- */
 const FMT = { ending: '명사형 어미 종결', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 문장', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };
 function drawRules() {
   const lv = cfg.limitsByLevel[cfg.level]; $('basis').textContent = `${cfg.version} 기재요령 · ${cfg.level}`; $('level').value = cfg.level; $('lvnote').textContent = `행동특성 ${cfg.limits['행동특성'] || '제한 없음'}${cfg.limits['행동특성'] ? '자' : ''}, 진로 ${cfg.limits['진로'] || '제한 없음'}${cfg.limits['진로'] ? '자' : ''} 등 ${cfg.version} 기재요령 ${lv.page}쪽 기준`;
   $('limnote').innerHTML = `<p class="sub">${cfg.version} ${cfg.level} 기재요령 ${lv.page}쪽 표의 값입니다. 0은 제한 없음입니다. 한글 1자는 3Byte, 영문·숫자·엔터는 1Byte로 셉니다.</p>`;
+  drawCk();
   for (const k of ['identity', 'ban', 'allow']) $('s-' + k).value = cfg.school[k].join('\n'); $('s-replace').value = cfg.school.replace.map(x => x.join(' → ')).join('\n');
   $('lims').innerHTML = Object.entries(cfg.limits).map(([k, v]) => `<label>${E.AREA_NAME[k]}<input type="number" min="0" id="lim-${k}" value="${v}"></label>`).join('');
   $('fmts').innerHTML = Object.entries(FMT).map(([k, v]) => `<label style="justify-content:flex-start"><input type="checkbox" id="fmt-${k}" style="width:auto" ${cfg.format[k] ? 'checked' : ''}>${v}</label>`).join('');
@@ -259,9 +363,9 @@ function readRules() {
 }
 const applyRules = m => { save(); drawRules(); if (files.length) run(); toast(m); };
 $('rsave').onclick = () => { readRules(); applyRules('저장했습니다.' + (files.length ? ' 새 기준으로 다시 점검했습니다.' : '')); };
-$('rexp').onclick = () => { readRules(); save(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack(), null, 1)], { type: 'application/json' })); a.download = '생기부 점검기준.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+$('rexp').onclick = () => { readRules(); save(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack(), null, 1)], { type: 'application/json' })); a.download = '생기부 점검기준.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
 $('rimp').onclick = () => $('rfile').click(); $('rfile').onchange = async e => { try { unpack(JSON.parse(await e.target.files[0].text())); applyRules('기준을 불러왔습니다.'); } catch { toast('점검기준 파일이 아닙니다.'); } e.target.value = ''; };
-$('rreset').onclick = () => { const lv = cfg.level; unpack({ level: lv }); applyRules('처음 값으로 되돌렸습니다.'); };
+$('rreset').onclick = () => { unpack({ level: cfg.level, school: { checklist: cfg.school.checklist } }); applyRules('처음 값으로 되돌렸습니다. 학교 체크리스트는 그대로 두었습니다.'); };
 $('level').onchange = e => { readRules(); const { school, format } = cfg; unpack({ level: e.target.value, school, format }); applyRules(`${cfg.level} 기준으로 바꾸었습니다.`); };
 document.querySelector('nav').onclick = e => { const t = e.target.dataset.t; if (!t) return; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b === e.target)); document.querySelectorAll('main>section').forEach(s => s.hidden = s.id !== 't-' + t); if (t === 'books') drawBooks(); };
 drawRules();
@@ -271,7 +375,7 @@ $('guide').open = guideOpen; $('guide').ontoggle = () => { if (guideOpen !== $('
 $('share').onclick = () => {
   readRules(); save(); const p = { ...pack(), id: Date.now() + '-' + Math.random().toString(36).slice(2) }; if ($('shkey').checked && keys.kakao) p.kakao = keys.kakao;
   const out = '<!DOCTYPE html>\n' + PAGE.replace(/(<script type="application\/json" id="preset">)[^<]*/, (_, a) => a + JSON.stringify(p).replace(/</g, '\\u003c'));
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'text/html' })); a.download = '생기부_자체점검.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'text/html' })); a.download = '생기부_자체점검.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
   toast(p.kakao ? '카카오 키가 들어 있습니다. 교내에서만 나누어 주세요.' : '나눠 줄 파일을 만들었습니다.');
 };
 }

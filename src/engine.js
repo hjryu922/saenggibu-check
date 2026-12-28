@@ -195,6 +195,13 @@ const Engine = (() => {
     return out;
   }
 
+  /** 표가 아닌 목록(PDF·그림): 유효한 ISBN 이 있는 줄만 쓴다 */
+  function linesToBooks(lines) {
+    return lines.flatMap(({ text }) => { const m = /(?:97[89][-\s]?(?:\d[-\s]?){9}\d)/.exec(text), isbn = m && validIsbn(m[0].replace(/\s/g, '')); return isbn ? [{ raw: normT(text.replace(m[0], '')), isbn }] : []; });
+  }
+  /** 줄 목록에서 도서명과 저자가 모두 들어 있는 줄을 후보로 */
+  const rawMatch = (book, raws) => { const t = normT(book.title), au = normA(book.author); return t.length < 2 ? [] : raws.filter(r => r.raw.includes(t) && au.some(x => r.raw.includes(x))).map(r => ({ title: book.title, author: book.author, isbn: r.isbn, publisher: '' })); };
+
   /* ---------- 점검 ---------- */
   const limKey = r => r.area === '독서' && (!r.subject || squash(r.subject) === '공통') ? '독서공통' : r.area;
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -224,6 +231,7 @@ const Engine = (() => {
       r.re.lastIndex = 0; let m;
       while ((m = r.re.exec(T))) {
         if (!m[0]) { r.re.lastIndex++; continue; }
+        if (r.notAfter && m.index && new RegExp(r.notAfter, 'i').test(T[m.index - 1])) { r.re.lastIndex = m.index + 1; continue; }
         const a = m.index, b = a + m[0].length;
         if (isAllowed(a, b)) continue;
         if (r.unless && T.slice(Math.max(0, a - r.unless.length), b + r.unless.length).includes(r.unless)) continue;
@@ -310,6 +318,6 @@ const Engine = (() => {
     for (const x of findings.filter(x => x.fix !== undefined && x.end > x.start).sort((a, b) => b.start - a.start)) if (x.end <= end) { t = t.slice(0, x.start) + x.fix + t.slice(x.end); end = x.start; }
     return t.trim();
   }
-  return { applyFixes, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
+  return { applyFixes, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, linesToBooks, rawMatch, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

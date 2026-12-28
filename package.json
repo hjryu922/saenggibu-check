@@ -11,7 +11,9 @@
   "license": "ISC",
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
+    "@tesseract.js-data/kor": "1.0.0",
     "fflate": "^0.8.2",
-    "pdfjs-dist": "^3.11.174"
+    "pdfjs-dist": "^3.11.174",
+    "tesseract.js": "6.0.1"
   }
 }
