@@ -47,28 +47,32 @@ const Engine = (() => {
     return Object.keys(ids).length >= 1 && texts.length ? { ids, texts } : null;
   }
   /** rows: 문자열 2차원 배열. hint: 시트명·파일명 */
-  function tableToRecords(rows, hint = '') {
+  /* prev: 같은 파일의 앞 표에서 받은 state. 쪽마다 시트(표)가 나뉜 자료의 글을 잇는다 */
+  function tableToRecords(rows, hint = '', prev = null) {
     const out = []; let map = null, cur = {}, last = {}, pre = hint, ctx = {}, paged = false, pend = null, cols = [], att = null;
     const heads = [], CARRY = ['grade', 'cls', 'no', 'term', 'subject', 'zone', 'year'];
     const note = s => { const m = /(\d)\s*학년\s*(\d{1,2})\s*반/.exec(s); if (m) ctx = { grade: m[1], cls: m[2] }; };
-    note(hint);
+    note(hint); let cross = false;
+    const LIST = ['봉사', '수상', '출결'], open = x => !!x && !!x.text && !/[.!?]["'”’」』)\]]*$/.test(x.text);
+    /** 앞 기록과 이 줄이 한 글인가. 독서는 책 이름 중간에서 잘렸을 때만 잇는다 */
+    const goesOn = (x, v) => { if (!x || LIST.includes(x.area)) return false; if (x.area !== '독서' || !x.text) return true; const a = parseBooks(x.text).bad.length + parseBooks(v).bad.length, b = parseBooks(x.text + x.tail + v).bad.length; return !/[)）]\s*$/.test(x.text) || /^\s*[,(（]/.test(v) || b < a; };
     // 앞쪽 끝과 뒤쪽 처음의 공백은 원문 그대로 살려서 잇는다
     const join = (rec, more, r) => {
       const add = String(more).replace(/\r\n?/g, '\n'), c = rec.col;
-      const before = rec.text && rec.text + rec.tail + ((rec.area === '독서' && /[)）]\s*$/.test(rec.text) && !/^\s*,/.test(add)) || (rec.hope && !rec.text.includes('\n')) ? '\n' : ''), lead = before ? 0 : /^\s*/.exec(add)[0].length;
-      rec.text = (before + add.slice(lead)).trimEnd(); rec.parts.push({ r, c, at: before.length, cs: lead, len: Math.max(0, rec.text.length - before.length) });
+      const before = rec.text && rec.text + rec.tail + ((rec.area === '독서' && /[)）]\s*$/.test(rec.text) && !/^\s*[,(（]/.test(add)) || (rec.hope && !rec.text.includes('\n')) ? '\n' : ''), lead = !before || /[ \n]$/.test(before) ? /^[ \n]*/.exec(add)[0].length : 0;
+      rec.text = (before + add.slice(lead)).trimEnd(); rec.parts.push({ r, c, src: rows, at: before.length, cs: lead, len: Math.max(0, rec.text.length - before.length) });
       rec.tail = /\s*$/.exec(add)[0]; rec.where = rec.where.replace(/행.*$/, '') + `·${r + 1}행`;
     };
     rows.forEach((raw, r) => {
       const row = raw.map(c => String(c ?? '').replace(/\r\n?/g, '\n').trim());
       if (!row.some(Boolean)) return;
-      if (row.includes('/') && row.filter(Boolean).length <= 5 && row.filter(c => /^\d+$/.test(c)).length >= 2) return; // 쪽 번호 줄
+      if (row.includes('/') && row.filter(Boolean).length <= 5 && row.filter(c => /^\d+$/.test(c)).length >= 2) { paged = !!map; return; } // 쪽 번호 줄
       let h = headerMap(row);
       // 머리글이 두 줄인 서식(창의적 체험활동): 윗줄의 번호·성명과 아랫줄의 영역·특기사항을 합친다
       if (!h) { const ids = {}; row.forEach((c, i) => { const k = ID_COL[squash(c)]; if (k && !(k in ids)) ids[k] = i; }); if (Object.keys(ids).length > 1) { pend = { ids, row }; heads.push(r); return; } }
       if (h) { heads.push(r); if (pend) h.ids = { ...pend.ids, ...h.ids }; cols = row.map((c, i) => squash(c) || squash(pend?.row[i])); pend = null; att = null; }
       else if (map && !att && row.filter(c => /^(질병|미인정|무단|기타|출석인정)$/.test(squash(c))).length > 2) { let top = ''; att = []; cols.forEach((c, i) => { if (/^(결석|지각|조퇴|결과)/.test(c)) top = c.slice(0, 2); else if (c && !row[i]) top = ''; if (top && row[i]) att.push({ i, top, sub: squash(row[i]) }); }); heads.push(r); return; }
-      if (h) { paged = !!map && JSON.stringify(h) === JSON.stringify(map); map = h; return; }
+      if (h) { const sig = m => JSON.stringify([Object.keys(m.ids), m.texts.map(t => t.area)]), same = m => !!m && sig(h) === sig(m), move = (m, l) => Object.fromEntries(h.texts.map((t, i) => [t.i, l[m.texts[i].i]]).filter(x => x[1])); if (!map && prev && same(prev.map) && (!ctx.grade || !prev.ctx.grade || (ctx.grade === prev.ctx.grade && ctx.cls === prev.ctx.cls))) { cross = true; cur = { ...prev.cur }; last = move(prev.map, prev.last); if (!areaOf(pre)) pre = prev.pre; if (!ctx.grade) ctx = prev.ctx; } if (same(map)) last = move(map, last); paged = cross || same(map); map = h; return; }
       if (!map || (row.filter(Boolean).length === 1 && row.find(Boolean).length < 60 && (areaOf(row.find(Boolean)) || /학년\s*\d*\s*반$/.test(row.find(Boolean))) && !map.texts.some(t => row[t.i]))) {
         const s = row.join(' '); note(s); if (areaOf(s)) { pre = s; paged = false; } return;
       }
@@ -78,12 +82,15 @@ const Engine = (() => {
       if (id.clsno) { const m = /(\d+)\s*[\/\-반]\s*(\d+)/.exec(id.clsno); if (m) { id.cls = m[1]; id.no = m[2]; } }
       if (id.sid) { const m = /^(\d)(\d{2})(\d{2})$/.exec(id.sid); if (m) { id.grade = m[1]; id.cls = String(+m[2]); id.no = String(+m[3]); } }
       // 나이스 내려받기 양식: 쪽이 바뀌면 머리글이 되풀이되고, 나뉜 글의 나머지가 같은 번호로 이어진다
-      const newPage = paged; if (has || map.texts.some(t => row[t.i])) paged = false;
-      const sameWho = (id.no || id.name) && (!id.no || id.no === cur.no) && (!id.name || squash(id.name) === cur.name);
-      if (newPage && sameWho && Object.keys(id).every(k => !id[k] || k === 'name' || id[k] === cur[k])) {
+      const newPage = paged, over = cross; if (has || map.texts.some(t => row[t.i])) paged = cross = false;
+      const sameWho = !!(cur.no || cur.name) && (!id.no || id.no === cur.no) && (!id.name || squash(id.name) === cur.name) && Object.keys(id).every(k => !id[k] || ['name', 'clsno', 'sid'].includes(k) || id[k] === cur[k]);
+      const near = map.texts.filter(t => row[t.i]).map(t => last[t.i]);
+      // 쪽 표시가 지워진 자료: 같은 학생·같은 칸이 되풀이되고 앞 글이 끝나지 않았으면 이어진 글이다
+      const loose = !newPage && sameWho && !!(id.no || id.name) && near.length > 0 && near.every(x => open(x) && x.area !== '독서');
+      if (sameWho && (newPage ? !over || near.every(x => open(x)) : loose)) {
         const ts = map.texts.filter(t => row[t.i]), l0 = last[map.texts[0].i];
-        if (l0 && !ts.length && l0.text && !['봉사', '수상', '출결', '독서'].includes(l0.area)) return; // 나뉜 글의 나머지가 다음 줄에 있는 경우
-        if (ts.length && ts.every(t => last[t.i] && !['봉사', '수상', '출결'].includes(last[t.i].area) && (last[t.i].area !== '독서' || !/[)）]\s*$/.test(last[t.i].text)))) { ts.forEach(t => join(last[t.i], raw[t.i], r)); return; }
+        if (l0 && !ts.length && !LIST.includes(l0.area) && l0.area !== '독서') return; // 나뉜 글의 나머지가 다음 줄에 있는 경우
+        if (ts.length && ts.every(t => goesOn(last[t.i], row[t.i]))) { ts.forEach(t => join(last[t.i], raw[t.i], r)); return; }
       }
       const newStudent = (id.name && squash(id.name) !== cur.name) || (id.no && id.no !== cur.no);
       if (newStudent) { cur = { grade: cur.grade, cls: cur.cls, term: cur.term, subject: cur.subject, year: cur.year }; last = {}; }
@@ -118,7 +125,7 @@ const Engine = (() => {
         out.push(rec); last[t.i] = rec;
       });
     });
-    out.heads = heads; return out;
+    out.heads = heads; out.state = map ? { map, cur, last, ctx, pre } : prev; return out;
   }
   /** 표가 없는 문서(PDF·줄글): 영역 제목을 기준으로 나눈다. */
   function linesToRecords(lines) {

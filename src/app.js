@@ -130,7 +130,8 @@ async function load(file) {
   files.push(f);
 }
 function build(f) {
-  f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`); t.heads = rs.heads; return rs.map(r => ({ ...r, tb: t, where: `${t.name} ${r.where}` })); });
+  let st = null; f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`, st); st = rs.state; t.heads = rs.heads; return rs.map(r => Object.assign(r, { tb: t, where: `${t.name} ${r.where}` })); });
+  for (const r of f.records) for (const p of r.parts || []) p.tb = f.tables.find(t => t.rows === p.src) || r.tb;
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
   finish(f);
 }
@@ -342,9 +343,8 @@ $('rep').onclick = () => {
       for (const f of fs) { const p = part(f), w = wordOf(r, f); list.push({ kind: kind(f), marks: w.marks, v: [list.length + 1, r.file, p ? Report.at(p.r, p.c) : r.where, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], KIND[kind(f)], w.q, `${f.name}. ${f.msg}`, fixOf(f) || (fixed ? '앱에서 고친 글: ' + hideNames(now.get(r)) : ''), ''] }); }
       if (!r.tb?.geo || !r.parts?.length) continue;
       const isbn = r.area === '독서' ? (r.books || []).map(b => { const c = cache.get(bkey(b)); return `${b.title} : ${c && ['ok', 'manual'].includes(c.status) ? c.best?.isbn || c.isbn || '확인' : c && c.status !== 'wait' ? ST[c.status][0] : '검색 전'}`; }).join('\n') : undefined;
-      if (!items.has(r.tb)) items.set(r.tb, { table: r.tb, heads: r.tb.heads, area: r.area, items: [] });
       const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kind(f) === 3 ? 'gap' : 'word']), home = r.parts[r.hope && r.parts.length > 1 ? 1 : 0]; // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
-      for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p); items.get(r.tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
+      for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
     }
     const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : hideNames(s);
     saveXlsx(Report.build([...items.values()], [{ name: '점검 목록', head: ['번호', '파일', '셀', '번호(학생)', '성명', '영역', '구분', '해당 표현', '점검 사유', '수정안', '처리'], widths: [6, 20, 12, 10, 9, 14, 14, 34, 48, 36, 8], center: [0, 2, 3, 4, 5, 6, 10], tint: [6, 9], word: 7, rows: list }], hide, fflate), dated('saenggibu_check'));
