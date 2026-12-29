@@ -143,7 +143,7 @@ async function take(list) {
   $('sum').textContent = ''; toast('파일을 읽고 있습니다…'); await new Promise(r => setTimeout(r, 30));
   for (const x of list) await load(x); $('toast').textContent = ''; run();
 }
-function run() { ckFilter = null; recheck(); drawFiles(); applyBooks(); draw(true); if (all().some(r => r.area === '독서')) lookup(); }
+function run() { ckFilter = null; recheck(); drawFiles(); applyBooks(); draw(true); if (all().some(r => r.area === '독서')) return lookup(); }
 
 /* ---------- 도서 조회 ---------- */
 const bkey = b => E.normT(b.title) + '|' + E.squash(b.author).toLowerCase();
@@ -235,7 +235,7 @@ function recHtml(r) {
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
 function draw(reset) {
-  if (reset) shown = 40; const rs = all(); $('result').hidden = !rs.length; if (!rs.length) return;
+  if (reset) shown = 40; const rs = all(); $('result').hidden = !rs.length; if (!rs.length) return; $('reset').hidden = !touched();
   const n = Object.fromEntries(ORDER.map(s => [s, 0])), names = new Map(); rs.forEach(r => r.findings.forEach(f => { n[f.sev]++; names.set(f.name, (names.get(f.name) || 0) + 1); }));
   const bad = rs.filter(r => r.findings.length).length; $('sum').textContent = `기록 ${rs.length.toLocaleString()}건 중 ${bad.toLocaleString()}건에 살펴볼 곳이 있습니다`;
   $('chips').innerHTML = ORDER.map(s => `<button class="chip ${s}" data-s="${s}" aria-pressed="${on.has(s)}">${SEV[s]}<b>${n[s].toLocaleString()}</b></button>`).join('');
@@ -303,7 +303,22 @@ $('sample').onclick = () => {
   const b = [['번호', '성명', '과목', '독서활동 상황'], ['1', '가나다', '공통국어1', '데미안(헤르만 헤세), 아몬드(손원평)'], ['2', '라마바', '통합과학1', '이기적 유전자(리처드 도킨스), 총, 균, 쇠(재레드 다이아몬드), 과학동아(동아사이언스)'], ['3', '사아자', '통합사회1', '정의란 무엇인가(마이클 센델), 책 읽기를 매우 좋아함']];
   const f = { id: ++seq, name: '가상 학생 예시', tables: [{ name: '세특', rows: s }, { name: '독서', rows: b }] }; build(f); files.push(f); run(); };
 function wipe() { runId++; ckFilter = null; ckDone.clear(); ocrW?.terminate(); ocrW = null; files = []; prog = null; cache.clear(); $('fq').value = $('ptext').value = $('starq').value = ''; for (const i of ['list', 'chips', 'files', 'btable', 'bookbar', 'bprog', 'farea', 'fname', 'ckbox']) $(i).innerHTML = ''; $('sum').textContent = ''; $('result').hidden = true; }
+/* 올린 자료는 그대로 두고 점검만 다시 한다. 찾지 못한 책은 다시 검색하고, 확인된 책은 다시 묻지 않는다 */
+const nBad = () => all().filter(r => r.findings.length).length, touched = () => all().filter(r => r.text !== r.orig || r.done.size).length + ckDone.size;
+async function again(msg) {
+  const a = nBad(); for (const [k, c] of cache) if (!['ok', 'manual'].includes(c.status)) cache.delete(k);
+  toast('다시 점검하고 있습니다…', 6e5); const n = files.length; try { await run(); } finally { $('toast').textContent = ''; } if (!files.length || n !== files.length) return; const b = nBad(); toast(`${msg} 살펴볼 기록 ${a.toLocaleString()}건 → ${b.toLocaleString()}건`, 6000);
+}
+$('again').onclick = () => {
+  for (const el of document.querySelectorAll('#list textarea[data-a=ta]')) { const r = all().find(x => x.id == el.closest('[data-r]').dataset.r); if (r) r.text = nfc(el.value); } // 쓰던 글을 잃지 않는다
+  again('올린 자료를 다시 점검했습니다.');
+};
+$('reset').onclick = () => {
+  if (!confirm('앱에서 고쳐 쓴 글과 ‘확인함’ 표시를 모두 없애고, 처음 올린 상태로 다시 점검할까요?\n올린 파일은 그대로 남습니다.')) return;
+  for (const r of all()) { r.text = r.orig; r.done.clear(); r.edit = false; } ckDone.clear(); again('처음 올린 상태로 되돌려 점검했습니다.');
+};
 $('wipe').onclick = () => { wipe(); toast('올린 자료를 모두 지웠습니다. 내려받은 원본 파일은 따로 지워 주세요.'); };
+$('list').addEventListener('change', () => setTimeout(() => { $('reset').hidden = !touched(); })); $('ckbox').addEventListener('change', () => setTimeout(() => { $('reset').hidden = !touched(); }));
 let idle = Date.now(); for (const ev of ['pointerdown', 'keydown', 'scroll', 'pointermove']) addEventListener(ev, () => idle = Date.now(), { passive: true }); setInterval(() => { if (files.length && Date.now() - idle > 18e5) { wipe(); toast('30분 동안 사용하지 않아 자료를 지웠습니다.'); } }, 3e4);
 $('print').onclick = () => { shown = 1e9; draw(); print(); shown = 40; draw(); };
 const idCols = r => [r.hr || r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name], ID = ['학년', '반', '번호', '성명'], IW = [5, 5, 5, 8];
