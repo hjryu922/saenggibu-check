@@ -237,6 +237,7 @@ const Engine = (() => {
   const limKey = r => r.area === '독서' && (!r.subject || squash(r.subject) === '공통') ? '독서공통' : r.area;
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const jong = c => { const n = c.charCodeAt(0) - 0xac00; return n >= 0 && n < 11172 ? n % 28 : -1; };
+  const CTX = typeof Context !== 'undefined' ? Context : require('./context.js');
   function sentences(text) {
     const out = []; const re = /[^.!?\n]+(?:\.(?=\d)[^.!?\n]*)*[.!?]*/g; let m;
     while ((m = re.exec(text))) { const lead = /^\s*/.exec(m[0])[0].length, s = m[0].trim(); if (s) out.push({ s, start: m.index + lead, end: m.index + lead + s.length }); }
@@ -318,6 +319,7 @@ const Engine = (() => {
       for (const m of T.matchAll(/\.{2,}|,,|\s+[.,](?=\s|$)/g)) add(m.index, m.index + m[0].length, 'info', '문장부호', '문장부호가 겹치거나 앞에 공백이 있습니다.', '', m[0].trim()[0]);
       for (const m of T.matchAll(/[가-힣]\.(?=[가-힣])/g)) add(m.index, m.index + m[0].length, 'info', '띄어쓰기', '마침표 뒤에 공백이 없습니다.', '', m[0] + ' ');
     }
+    if (fmt.context) CTX.check(T, sentences(T).filter(x => !(rec.hope && x.start === 0)), (s, e, ...x) => { if (!isAllowed(s, e) && !f.some(y => y.fix !== undefined && y.start < e && y.end > s)) add(s, e, ...x); }, rec.exact);
     if (fmt.special) {
       for (const m of T.matchAll(/[※★☆●○◎◆◇■□▲△▼▽▶▷◀◁→←↑↓♥♡♪①-⑳㉠-㉻\u{1F300}-\u{1FAFF}]/gu)) add(m.index, m.index + m[0].length, 'warn', '특수문자', '특수문자·문단 구분 기호 입력은 지양합니다.', '기재요령 서술형 항목 입력');
       for (const m of T.matchAll(/(^|\n)\s*(\d{1,2}[.)]|[가-하][.)]|[-•*])\s/g)) add(m.index + m[1].length, m.index + m[0].length, 'warn', '문단 번호', '문단 구분 기호(번호) 입력은 지양합니다.', '기재요령 서술형 항목 입력');

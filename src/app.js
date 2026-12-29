@@ -230,7 +230,7 @@ function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
   return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${when(r) ? ' · ' + h(when(r)) : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
   <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label><span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${h(f.msg)}</div>${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}${starLink(f)}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
-  <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">띄어쓰기·용어 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
+  <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">맞춤법·띄어쓰기 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
 function draw(reset) {
@@ -364,7 +364,7 @@ function ckState(it) {
   if (it.type === 'link' && it.value.trim() === '독서·ISBN' ? !rs.some(r => r.area === '독서') : !rs.length) return { label: '올린 자료에 해당 기록 없음', cls: 'chk' };
   let n = 0; const who = new Set(); for (const r of all()) { const k = r.findings.filter(f => Checklist.hits(it, r, f)).length; if (k) { n += k; who.add(E.person(r)); } }
   const blind = ['max', 'min'].includes(it.type) || it.value.split(',').some(x => EXACT.includes(x.trim())) ? rs.filter(r => !r.exact).length : 0;
-  return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : blind === rs.length && blind ? '확인하지 못함' : '걸린 것 없음', cls: n ? 'bad' : blind ? 'chk' : 'ok', n, note: blind ? 'PDF·그림은 글자수·띄어쓰기를 볼 수 없음' : '' };
+  return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : blind === rs.length && blind ? '확인하지 못함' : '걸린 것 없음', cls: n ? 'bad' : blind ? 'chk' : 'ok', n, note: [blind ? 'PDF·그림은 글자수·띄어쓰기를 볼 수 없음' : '', it.type === 'link' && it.value.includes('문맥') ? '자주 나오는 오류만 봅니다. 한 번 읽어 보세요' : ''].filter(Boolean).join(', ') };
 }
 function drawCkBox() {
   const its = ckItems(); if (!its.length) { $('ckbox').innerHTML = '<p class="sub">학교 체크리스트를 넣으면 항목별 결과가 여기에 나옵니다. <button class="link" data-ckgo>체크리스트 넣기</button></p>'; return; }
@@ -395,7 +395,7 @@ $('ckpick').onclick = () => $('ckfile').click(); $('ckfile').onchange = e => { c
 $('cktopics').innerHTML = Checklist.TOPICS.map(t => `<option value="${h(t[0])}">`).join('');
 
 /* ---------- 기준 ---------- */
-const FMT = { ending: '명사형 어미 종결', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 문장', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };
+const FMT = { ending: '명사형 어미 종결', context: '문맥·맞춤법(조사, 오탈자, 되풀이, 앞뒤 호응)', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 문장', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };
 function drawRules() {
   const lv = cfg.limitsByLevel[cfg.level]; $('basis').textContent = `${cfg.version} 기재요령 · ${cfg.level}`; $('level').value = cfg.level; $('lvnote').textContent = `행동특성 ${cfg.limits['행동특성'] || '제한 없음'}${cfg.limits['행동특성'] ? '자' : ''}, 진로 ${cfg.limits['진로'] || '제한 없음'}${cfg.limits['진로'] ? '자' : ''} 등 ${cfg.version} 기재요령 ${lv.page}쪽 기준`;
   $('limnote').innerHTML = `<p class="sub">${cfg.version} ${cfg.level} 기재요령 ${lv.page}쪽 표의 값입니다. 0은 제한 없음입니다. 한글 1자는 3Byte, 영문·숫자·엔터는 1Byte로 셉니다.</p>`;
