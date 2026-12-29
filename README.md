@@ -19,3 +19,5 @@ ISBN 검색에는 각자 발급받은 카카오 REST API 키가 필요합니다(
 
 ## 고치기
 점검 기준은 `src/rules.js`에 있습니다. `npm install` → `node test.cjs && node test-files.cjs` → `node build.mjs`를 실행한 뒤 `dist`의 파일을 `index.html`로 복사합니다.
+
+제작: HJ.RYU

@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-x3ah6WXLGgVy/gvfe7z9H7frYhNIaNkdAuazQ4nV704=' 'sha256-w7NPLp9edNTX1k4BysegwBlUxsQGQU1CGFx7U9aHXd8=' 'sha256-l4/RstE0qY6YlmGGqXd3vr+H2Odw2tqx7ONofiGlqmw=' 'sha256-OM3lMRlXuGvDZp+T59JWbeMzqQBV7WY1vvYNm/AOlvI=' 'sha256-mkZheFgX+oXnMIVJTxWpAnN4PVWmzO0xgVt2q1cTsHQ=' 'sha256-0T9govdKb39TxT1nB6EPxf8rpOO1/3yp7vzily0bpkQ=' 'sha256-ENJl9ByY4YDKkpsBc6bpUoFTv3vNUtUzTLMnDO4saOo=' 'sha256-B/Gnb0I8K1nJXJ87BzHHxZvSwKmkY3i/YaFvyPZZ8a0=' 'sha256-LHkM4Pev2B4egQjVJEwR+HHmIzmgPAS8T/CBeMVg86I=' 'sha256-kJNJkvwUAZtZH2xyQBjj4WAPfPEzSO2kFNELnxPtz90=' 'sha256-R9sdu3VKe5kjDQKDDbfh7ZucR6VkDg3NlO0sgcR+1jY=' 'sha256-JhSOhabwxBz/uM3RBtXweTkduY/QYnI+vxsSIv0nQxw=' 'sha256-+/Q+Pl3o0Y7Bc0vo/l9YIQa40zjOtXAY02ni0BGA+wk=' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://dapi.kakao.com https://www.googleapis.com; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>생기부 자체점검</title>
+<title>생기부 자체점검</title><meta name="author" content="HJ.RYU">
 <style>
 :root{--ink:#16181d;--sub:#5a606b;--line:#c9ced6;--pale:#f3f5f8;--brand:#17408b;
 --error:#c4161c;--errorb:#ffdcdc;--warn:#9a5200;--warnb:#ffe7b8;--info:#1f5fbf;--infob:#d9e8ff;--school:#7429a8;--schoolb:#eeddfb;--ok:#0c7040;--book:#00707f;--bookb:#c9f0f5}
@@ -59,8 +59,9 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
 @media(max-width:820px){.ck{min-width:0}.ck thead{display:none}.ck tr{display:block;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:8px}.ck td,.ck td:nth-child(2){display:block;width:auto;border:0;padding:4px}main{padding-top:16px}nav{flex-wrap:nowrap;overflow-x:auto}nav button{white-space:nowrap;flex:none;padding:10px 12px}#drop{padding:22px 12px}#files table{min-width:560px}#rtab{font-size:14px}}
 html{-webkit-text-size-adjust:100%}input[type=checkbox]{width:20px;height:20px;vertical-align:-4px}
 #starf{margin-bottom:12px}#starq{flex:1 1 220px;max-width:360px}a.star{display:inline-block;margin-top:4px;padding:4px 0;font-size:14px}
+header .top{justify-content:flex-start;gap:2px 16px}#maker{font-weight:700}#basis{margin-left:auto}#maker,#ver{color:#fff;font-size:14px}@media(max-width:640px){#basis{margin-left:0}}
 </style></head><body>
-<header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span><span class="sub" id="ver">앱 판 2026-12-29 10:05</span></div>
+<header><div><div class="top"><h1>생기부 자체점검</h1><span id="maker">제작 HJ.RYU</span><span id="basis"></span><span id="ver">앱 판 2026-12-29 12:37</span></div>
 <nav role="tablist"><button role="tab" data-t="check" aria-selected="true">점검</button><button role="tab" data-t="books" aria-selected="false">독서·ISBN</button><button role="tab" data-t="rules" aria-selected="false">학교 점검항목</button><button role="tab" data-t="share" aria-selected="false">나누기</button><button role="tab" data-t="priv" aria-selected="false">개인정보 보호</button></nav></div></header>
 <main>
 <section id="t-check">

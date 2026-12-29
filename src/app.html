@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8">
 <!--CSP-->
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>생기부 자체점검</title>
+<title>생기부 자체점검</title><meta name="author" content="HJ.RYU">
 <style>
 :root{--ink:#16181d;--sub:#5a606b;--line:#c9ced6;--pale:#f3f5f8;--brand:#17408b;
 --error:#c4161c;--errorb:#ffdcdc;--warn:#9a5200;--warnb:#ffe7b8;--info:#1f5fbf;--infob:#d9e8ff;--school:#7429a8;--schoolb:#eeddfb;--ok:#0c7040;--book:#00707f;--bookb:#c9f0f5}
@@ -59,8 +59,9 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
 @media(max-width:820px){.ck{min-width:0}.ck thead{display:none}.ck tr{display:block;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:8px}.ck td,.ck td:nth-child(2){display:block;width:auto;border:0;padding:4px}main{padding-top:16px}nav{flex-wrap:nowrap;overflow-x:auto}nav button{white-space:nowrap;flex:none;padding:10px 12px}#drop{padding:22px 12px}#files table{min-width:560px}#rtab{font-size:14px}}
 html{-webkit-text-size-adjust:100%}input[type=checkbox]{width:20px;height:20px;vertical-align:-4px}
 #starf{margin-bottom:12px}#starq{flex:1 1 220px;max-width:360px}a.star{display:inline-block;margin-top:4px;padding:4px 0;font-size:14px}
+header .top{justify-content:flex-start;gap:2px 16px}#maker{font-weight:700}#basis{margin-left:auto}#maker,#ver{color:#fff;font-size:14px}@media(max-width:640px){#basis{margin-left:0}}
 </style></head><body>
-<header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span><span class="sub" id="ver">앱 판 <!--VER--></span></div>
+<header><div><div class="top"><h1>생기부 자체점검</h1><span id="maker">제작 HJ.RYU</span><span id="basis"></span><span id="ver">앱 판 <!--VER--></span></div>
 <nav role="tablist"><button role="tab" data-t="check" aria-selected="true">점검</button><button role="tab" data-t="books" aria-selected="false">독서·ISBN</button><button role="tab" data-t="rules" aria-selected="false">학교 점검항목</button><button role="tab" data-t="share" aria-selected="false">나누기</button><button role="tab" data-t="priv" aria-selected="false">개인정보 보호</button></nav></div></header>
 <main>
 <section id="t-check">
