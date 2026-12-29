@@ -9,7 +9,7 @@ let tt; const toast = (m, ms = 4500) => { $('toast').textContent = m; clearTimeo
 
 /* 설정 저장: 학생 자료는 절대 넣지 않는다 */
 const pack = () => ({ v: 1, level: cfg.level, limits: cfg.limits, format: cfg.format, school: cfg.school, off: cfg.rules.filter(r => r.on === false).map(r => r.id), sev: Object.fromEntries(cfg.rules.map(r => [r.id, r.sev])) });
-function unpack(o) {
+function unpack(o) { o = JSON.parse(JSON.stringify(o).normalize('NFC'));
   const strs = a => Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 2000) : [];
   cfg = clone(DEFAULTS);
   const set = lv => { cfg.level = lv; cfg.limits = { ...cfg.limitsByLevel[lv].values }; for (const x of cfg.rules) { const b = x.by?.[lv]; if (b === 'off') x.on = false; else if (b) x.sev = b; } };
@@ -315,6 +315,8 @@ function wordOf(r, f) {
   if (f.end <= f.start) return { q: '', marks: [] };
   const a = hideNames(r.text.slice(Math.max(0, f.start - 6), f.start)), b = r.text.slice(f.start, f.end), q = a + b + hideNames(r.text.slice(f.end, f.end + 6)); return { q, marks: [[a.length, a.length + b.length, 'gap']] };
 }
+/* 파일 이름은 영문으로: 맥에서 받은 한글 이름은 다른 기기에서 자음·모음이 풀려 보인다 */
+const dated = n => { const d = new Date(), z = x => String(x).padStart(2, '0'); return `${n}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.xlsx`; };
 function saveXlsx(u8, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 function bookRows() {
   const o = []; for (const r of all()) for (const f of r.findings) if (f.isbn && !r.done.has(fk(f))) { const [s, ...more] = f.sug; o.push({ kind: kindOf(f), marks: [[0, f.q.length, 'word']], v: [...idCols(r), r.subject, KIND[kindOf(f)], f.name, f.q, s ? cite(s) : '', s?.title, s?.author, s?.publisher, s?.isbn, more.map(cite).join(' / '), f.msg, r.file, r.where] }); } return o; }
@@ -325,7 +327,7 @@ $('xls').onclick = () => {
   lists.push({ name: '수정할 항목', head: [...ID, '영역', '과목', '구분', '점검 항목', '고칠 부분', '이렇게 바꾸기', '설명', '근거', '파일', '위치'], widths: [...IW, 18, 12, 14, 16, 36, 34, 48, 26, 18, 12], center: [0, 1, 2, 3, 4, 5, 6, 7], tint: [6, 9], word: 8, rows }, bookList());
   if (cfg.school.checklist.length) lists.push({ name: '학교 체크리스트', head: ['항목', '영역', '점검 방법', '기준', '결과', '직접 확인함'], widths: [60, 22, 18, 24, 34, 12], center: [1, 2, 5], tint: [4, 4], rows: ckItems().map(it => { const z = ckState(it); return { kind: z.cls === 'bad' ? 1 : z.cls === 'chk' ? 2 : 0, v: [it.text, it.area ? E.AREA_NAME[it.area] : '전체', Checklist.TYPES[it.type], it.value, z.label + (z.note ? ` (${z.note})` : ''), it.type === 'manual' && ckDone.has(it.id) ? 'O' : ''] }; }) });
   lists.push({ name: '고친 글', head: [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], widths: [...IW, 18, 12, 6, 80, 80, 8], center: [0, 1, 2, 3, 4, 5, 6, 9], rows: rs.filter(r => r.text !== r.orig).map(r => ({ kind: 0, v: [...idCols(r), E.AREA_NAME[r.area], r.subject, past(r) ? when(r) : r.term, r.text, r.orig, E.bytes(r.text)] })) });
-  saveXlsx(Report.build([], lists, x => x, fflate), '생기부 수정할 항목.xlsx'); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
+  saveXlsx(Report.build([], lists, x => x, fflate), dated('saenggibu_edit_list')); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
 };
 /** 나이스 양식 그대로의 점검표. 원래 글을 기준으로 점검해 색칠한다 */
 $('rep').onclick = () => {
@@ -345,11 +347,11 @@ $('rep').onclick = () => {
       for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p); items.get(r.tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
     }
     const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : hideNames(s);
-    saveXlsx(Report.build([...items.values()], [{ name: '점검 목록', head: ['번호', '파일', '셀', '번호(학생)', '성명', '영역', '구분', '해당 표현', '점검 사유', '수정안', '처리'], widths: [6, 20, 12, 10, 9, 14, 14, 34, 48, 36, 8], center: [0, 2, 3, 4, 5, 6, 10], tint: [6, 9], word: 7, rows: list }], hide, fflate), '생기부 점검표.xlsx');
+    saveXlsx(Report.build([...items.values()], [{ name: '점검 목록', head: ['번호', '파일', '셀', '번호(학생)', '성명', '영역', '구분', '해당 표현', '점검 사유', '수정안', '처리'], widths: [6, 20, 12, 10, 9, 14, 14, 34, 48, 36, 8], center: [0, 2, 3, 4, 5, 6, 10], tint: [6, 9], word: 7, rows: list }], hide, fflate), dated('saenggibu_check'));
     toast(items.size ? '나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.' : '엑셀 파일이 아니어서 ‘점검 목록’만 담았습니다. 나이스 엑셀을 올리면 양식 그대로 색칠해 드립니다.', 8000);
   } finally { for (const r of rs) r.text = now.get(r); recheck(); applyBooks(); draw(); }
 };
-$('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); saveXlsx(Report.build([], [bookList()], x => x, fflate), '도서 수정 목록.xlsx'); };
+$('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); saveXlsx(Report.build([], [bookList()], x => x, fflate), dated('saenggibu_books')); };
 
 /* ---------- 학교 체크리스트 ---------- */
 const ckItems = () => cfg.school.checklist.filter(x => x.on !== false);
@@ -409,7 +411,7 @@ function readRules() {
 }
 const applyRules = m => { save(); drawRules(); if (files.length) run(); toast(m); };
 $('rsave').onclick = () => { readRules(); applyRules('저장했습니다.' + (files.length ? ' 새 기준으로 다시 점검했습니다.' : '')); };
-$('rexp').onclick = () => { readRules(); save(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack(), null, 1)], { type: 'application/json' })); a.download = '생기부 점검기준.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
+$('rexp').onclick = () => { readRules(); save(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack(), null, 1)], { type: 'application/json' })); a.download = 'saenggibu_rules.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); };
 $('rimp').onclick = () => $('rfile').click(); $('rfile').onchange = async e => { try { unpack(JSON.parse(await e.target.files[0].text())); applyRules('기준을 불러왔습니다.'); } catch { toast('점검기준 파일이 아닙니다.'); } e.target.value = ''; };
 $('rreset').onclick = () => { unpack({ level: cfg.level, school: { checklist: cfg.school.checklist } }); applyRules('처음 값으로 되돌렸습니다. 학교 체크리스트는 그대로 두었습니다.'); };
 $('level').onchange = e => { readRules(); const { school, format } = cfg; unpack({ level: e.target.value, school, format }); applyRules(`${cfg.level} 기준으로 바꾸었습니다.`); };
@@ -421,7 +423,7 @@ $('guide').open = guideOpen; $('guide').ontoggle = () => { if (guideOpen !== $('
 $('share').onclick = () => {
   readRules(); save(); const p = { ...pack(), id: Date.now() + '-' + Math.random().toString(36).slice(2) }; if ($('shkey').checked && keys.kakao) p.kakao = keys.kakao;
   const out = '<!DOCTYPE html>\n' + PAGE.replace(/(<script type="application\/json" id="preset">)[^<]*/, (_, a) => a + JSON.stringify(p).replace(/</g, '\\u003c'));
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'text/html' })); a.download = '생기부_자체점검.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out], { type: 'text/html' })); a.download = 'saenggibu_check_app.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
   toast(p.kakao ? '카카오 키가 들어 있습니다. 교내에서만 나누어 주세요.' : '나눠 줄 파일을 만들었습니다.');
 };
 }

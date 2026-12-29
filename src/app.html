@@ -60,7 +60,7 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin
 html{-webkit-text-size-adjust:100%}input[type=checkbox]{width:20px;height:20px;vertical-align:-4px}
 #starf{margin-bottom:12px}#starq{flex:1 1 220px;max-width:360px}a.star{display:inline-block;margin-top:4px;padding:4px 0;font-size:14px}
 </style></head><body>
-<header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span></div>
+<header><div><div class="top"><h1>생기부 자체점검</h1><span id="basis"></span><span class="sub" id="ver">앱 판 <!--VER--></span></div>
 <nav role="tablist"><button role="tab" data-t="check" aria-selected="true">점검</button><button role="tab" data-t="books" aria-selected="false">독서·ISBN</button><button role="tab" data-t="rules" aria-selected="false">학교 점검항목</button><button role="tab" data-t="share" aria-selected="false">나누기</button><button role="tab" data-t="priv" aria-selected="false">개인정보 보호</button></nav></div></header>
 <main>
 <section id="t-check">
@@ -72,7 +72,7 @@ html{-webkit-text-size-adjust:100%}input[type=checkbox]{width:20px;height:20px;v
  <li><b>기재 방법 찾아보기</b>판단이 어려우면 걸린 항목 아래의 ‘포털에서 … 찾기’를 누릅니다. 교육부 학교생활기록부 종합지원포털의 법령, 자료, 질의응답 검색 결과가 새 창으로 열립니다. 파일을 놓는 칸 위의 검색창에 직접 입력해도 됩니다.</li>
  <li><b>책 이름 바로잡기</b><span class="tag book">청록</span> 아래에 원래 도서명(저자)가 나옵니다. 같은 책이 맞으면 ‘이 표기로 바꾸기’를 누릅니다. 여러 학생이 똑같이 틀렸으면 독서·ISBN 탭의 ‘모두 바꾸기’를 씁니다.</li>
  <li><b>점검표 내려받기</b>‘나이스 양식 점검표 내려받기’를 누르면 올린 나이스 엑셀 모양 그대로 색칠해 줍니다. 노란 바탕은 수정 필요, 주황 바탕은 확인 필요, 보라 굵은 글씨는 해당 표현, 밑줄은 띄어쓰기 두 칸입니다. 오른쪽에 점검 사유와 수정안이, 마지막 ‘점검 목록’ 시트에 전체 목록이 있습니다. 성명을 그대로 담으려면 ‘성명 가리기’를 끄고 받습니다.</li>
- <li><b>수정 목록 내려받기</b>‘수정할 항목 엑셀 내려받기’에 고칠 항목, 도서 수정, 학교 체크리스트 결과, 고친 글이 담깁니다. 점검표와 같은 색(노란 바탕은 수정 필요, 주황 바탕은 확인 필요, 보라 굵은 글씨는 해당 표현, 밑줄은 띄어쓰기 두 칸)으로 표시됩니다. ‘확인함’으로 표시한 것은 빠집니다.</li>
+ <li><b>수정 목록 내려받기</b>‘수정할 항목 엑셀 내려받기’에 고칠 항목, 도서 수정, 학교 체크리스트 결과, 고친 글이 담깁니다. 점검표와 같은 색(노란 바탕은 수정 필요, 주황 바탕은 확인 필요, 보라 굵은 글씨는 해당 표현, 밑줄은 띄어쓰기 두 칸)으로 표시됩니다. ‘확인함’으로 표시한 것은 빠집니다. 내려받은 파일 이름은 영문과 날짜로 되어 있습니다(점검표 saenggibu_check, 수정 목록 saenggibu_edit_list, 도서 목록 saenggibu_books). 한글 이름은 기기에 따라 자음과 모음이 풀려 보일 수 있어서입니다.</li>
  <li><b>지우기</b>‘자료 모두 지우기’를 누르고, 내려받은 원본과 수정 목록 파일도 지웁니다.</li></ol>
  <p class="sub" style="margin:8px 0">아이폰(사파리)과 안드로이드폰(크롬)에서도 같은 주소를 열어 똑같이 쓸 수 있습니다. 아이폰은 iOS 16.4 이상을 권합니다.</p>
  <div class="row" id="keyask" hidden><span class="st-chk">도서 ISBN 검색용 카카오 키가 아직 없습니다.</span><button id="gokey">키 넣기</button></div></details>
