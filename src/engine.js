@@ -294,6 +294,7 @@ const Engine = (() => {
         if (r.notAfter && m.index && new RegExp(r.notAfter, 'i').test(T[m.index - 1])) { r.re.lastIndex = m.index + 1; continue; }
         const a = m.index, b = a + m[0].length;
         if (isAllowed(a, b)) continue;
+        if (!CTX.fits(r.id, T, a, b)) { r.re.lastIndex = a + 1; continue; } // 앞뒤 말을 보아 다른 뜻이면 뺀다
         if (r.unless && T.slice(Math.max(0, a - r.unless.length), b + r.unless.length).includes(r.unless)) continue;
         add(a, b, r.id.startsWith('sch') ? 'school' : r.sev, r.name, r.msg, r.basis, r.unless); if (!r.id.startsWith('sch') && !(r.id === 'mock' && r.sev !== 'error')) f.at(-1).rule = true; // 성적 표현은 고등학교 기준이라 다른 학교급에서는 올리지 않는다
       }
@@ -304,7 +305,8 @@ const Engine = (() => {
     if (rec.exact && lim && rec.bytes > lim * 3) add(0, 0, 'error', '글자수 초과', `${rec.bytes.toLocaleString()}Byte / 최대 ${(lim * 3).toLocaleString()}Byte (${lim}자)`, '기재요령 영역별 입력 가능 최대 글자수');
     // 다른 학생 이름
     if (rec.area !== '독서') for (const n of roster) {
-      const i = T.indexOf(n); if (i < 0) continue;
+      const at = CTX.named(T, n); if (!at.length) continue; const { i, sure } = at.find(x => x.sure) || at[0];
+      if (!sure) { add(i, i + n.length, 'warn', '이름과 같은 낱말', '명단의 학생 이름과 같은 글자입니다. 보통 낱말로 쓴 것이면 넘어가세요.'); continue; }
       if (n === rec.name) add(i, i + n.length, 'warn', '본인 성명 포함', '서술 내용에 학생 성명이 들어 있습니다.');
       else add(i, i + n.length, 'error', '다른 학생 이름', '같은 명단의 다른 학생 이름입니다. 잘못 붙여넣었는지 확인하세요.');
     }

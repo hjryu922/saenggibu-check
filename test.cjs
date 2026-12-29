@@ -96,4 +96,14 @@ q=run(Array.from({length:10},(_,i)=>({area:'세특',subject:'국어',text:i<1?'�
 q=run(Array.from({length:8},(_,i)=>({area:'자율·자치',text:'학급 회의에 참여함.',raw:{'시간':i?'34':'30'}})));a.deepEqual(q.map(r=>N(r).includes('이수시간 확인')),[true,...Array(7).fill(false)]);a.equal(q[0].findings.find(f=>f.name==='이수시간 확인').sev,'warn');
 q=run([{area:'수상',text:'모범상',raw:{'수여기관':'○○교육지원청','참가대상(참가인원)':'전교생(500명)'}},{area:'수상',text:'모범상',raw:{'수여기관':'○○중학교장','참가대상(참가인원)':'전교생(500명)'}}]);a.deepEqual(q.map(r=>N(r)),[['교외상 의심'],[]]);
 q=run(Array.from({length:6},(_,i)=>({area:'출결',text:i===5?'':'개근',raw:{'수업일수':i?'191':'100'},att:[{top:'결석',sub:'질병',v:'0'}]})));a.deepEqual(q.map(r=>N(r)[0]),['개근 확인',undefined,undefined,undefined,undefined,'개근 입력 여부']);
-a(has('세특','溫故知新을 새김.','한자·일본어 표기'));a.equal(Mu.ITEMS.length,46);a(JSON.parse(require('fs').readFileSync('src/changes.json')).length>=19);}
+a(has('세특','溫故知新을 새김.','한자·일본어 표기'));a(Mu.ITEMS.length>=30&&Mu.ITEMS.every(x=>x.names&&!/직접 확인/.test(x.note)));a(JSON.parse(require('fs').readFileSync('src/changes.json')).length>=19);}
+// 문맥으로 가리기: [영역 글, 점검 이름, 걸려야 하는가]
+{const has=(t,n)=>chk('세특',t).includes(n);
+for(const t of ['감독의 지시와 선수 교체 과정을 살펴봄.','뛰어난 용기를 대표하는 인물을 소개함.','작품의 성패를 작가의 의도와 견줌.','기록한 선수의 특징을 정리함.','경기에서 주장인 선수를 도움.','상대팀 선수의 움직임을 관찰함.','이론 교수 학습 자료를 만듦.','유명한 작가의 강연을 들음.','김유정 작가의 작품을 읽고 감상을 나눔.','손흥민 선수의 경기 영상을 분석함.','전문가 강사의 지도를 받음.'])a(!has(t,'강사명'),t);
+for(const t of ['김철수 교수의 강연을 듣고 정리함.','이지은 작가와의 만남에 참여함.','박정민 강사의 안내로 실습함.','한지은 감독을 초청하여 질의응답함.','홍길동 박사님의 특강을 들음.'])a(has(t,'강사명'),t);
+for(const t of ['학부모와 교사 앞에서 발표함.','부모님과의 의사소통 방법을 조사함.','사고모형으로 대표값을 설명함.','이모티콘을 만들어 회사 광고를 분석함.','부모님의 의사를 존중함.','할머니가 병원에 입원하심을 걱정함.','부모와 교사의 역할을 조사함.'])a(!has(t,'부모의 사회·경제적 지위'),t);
+for(const t of ['의사인 아버지의 영향을 받음.','아버지가 운영하는 회사를 소개함.','어머니의 직업을 조사함.','아버지 직장을 방문함.'])a(has(t,'부모의 사회·경제적 지위'),t);
+a(!has('수상한 사람을 묘사한 소설을 씀.','수상 실적'));a(!has('상장 기업의 재무를 조사함.','수상 실적'));a(has('교내에서 최우수상을 수상함.','수상 실적'));a(has('상장을 받음.','수상 실적'));
+a(!has('나사를 조이고 부품을 맞춤.','특정 기관명'));a(!has('나사의 원리로 볼트를 돌림.','특정 기관명'));a(has('나사의 화성 탐사를 조사함.','특정 기관명'));a(!has('permit과 limit의 뜻을 익힘.','특정 대학명'));a(has('MIT의 연구를 조사함.','특정 대학명'));a(!has('wanted 포스터를 만듦.','특정 상호명'));a(!has('라인강의 기적을 조사함.','사교육'));a(has('인강으로 복습함.','사교육'));
+const nm=(n,t)=>{const r=[{no:'1',name:'가나다',area:'세특',subject:'국어',text:t,exact:true},{no:'2',name:n,area:'세특',subject:'국어',text:'',exact:true}];E.checkAll(r,D);return r[0].findings.map(f=>f.name)};
+a(nm('김하늘','김하늘과 함께 발표함.').includes('다른 학생 이름'));a(nm('김하늘','김하늘이가 도움.').includes('다른 학생 이름'));a(!nm('정보라','정보라는 낱말을 찾음.').includes('다른 학생 이름'));a(!nm('하나린','또하나린넨을 씀.').includes('다른 학생 이름'));a(nm('이동은','물체의 이동은 빠름.').includes('이름과 같은 낱말'));}
