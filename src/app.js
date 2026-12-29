@@ -74,7 +74,15 @@ async function readPdf(u8, info) {
       const v = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(4, 2200 / Math.max(v.width, 1)) }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
       await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; toast(`스캔한 쪽의 글자를 인식하고 있습니다… ${p} / ${pdf.numPages}쪽`, 6e5); lines.push(...(await ocr(c, info)).map(text => ({ text, page: p }))); c.width = 0; continue;
     }
-    { const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; const { cells, side } = gridOf(c, info.grid ? 0 : 24); if (side) { if (side[0] > 60 && side[1] < 20) info.openL = true; if (side[1] > 60 && side[0] < 20) info.openR = true; } c.width = 0; const whole = it.slice();
+    { const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; let { cells, side, hor } = gridOf(c, info.grid ? 0 : 24); if (side) { if (side[0] > 60 && side[1] < 20) info.openL = true; if (side[1] > 60 && side[0] < 20) info.openR = true; } c.width = 0; const whole = it.slice();
+      const read = () => { // 선으로 나눈 칸이 온전한가: 머리글의 번호와 성명이 따로 있고, 칸마다 글이 들어 있어야 한다
+        const box = i => { const [x, y] = vp.convertToViewportPoint(i.x + Math.min(i.w, 4) / 2, i.y + i.h * .3); return cells.find(q => x >= q.x - 3 && x <= q.x + q.w + 3 && y >= q.y - 3 && y <= q.y + q.h + 3); }, V = it.map(i => ({ ...i, y: -i.y })), hd = V.filter(i => /^(?:번|번호|번 호)$/.test(i.s.trim())), nm = V.filter(i => /^(?:성|성명|성 {0,3}명|이름)$/.test(i.s.trim()));
+        const inside = it.filter(box).length, ok = cells.length && inside > it.length * .6 && !(hd.length && nm.length && hd.some(a => nm.some(b => Math.abs(a.y - b.y) < 2 && box({ ...a, y: -a.y }) && box({ ...a, y: -a.y }) === box({ ...b, y: -b.y })))); if (ok) return null;
+        const ys = []; for (const [y, a, b] of hor || []) { const v = vp.convertToPdfPoint(0, y)[1]; if (b - a > vp.width * .4) { const o = ys.find(o => Math.abs(o.y - v) < 2); if (o) o.a = Math.min(o.a, a / 2); else ys.push({ y: v, a: a / 2 }); } }
+        return Layout.page(V, ys.map(o => ({ y: -o.y, a: o.a })), info.head, (ls, text) => text ? unwrap(ls, wrap) : ls.map(join).join(' ')); };
+      const lay = info.grid ? null : read();
+      if (lay) { info.head = lay.head; const say = l => l.map(i => i.s).join(' ').trim(); for (const l of lay.pre) { const s = join(l).trim(); if (/학교생활기록부\s*\S/.test(s) && s.length < 60) { if (info.tables.at(-1)?.title !== E.squash(s)) info.tables.push({ name: 'PDF', title: E.squash(s), rows: [[s]], pages: [p] }); } else { const m = /\d\s*학년\s*\d{1,2}\s*반/.exec(s); if (m && info.tables.at(-1)?.pages) { info.tables.at(-1).rows.push([m[0]]); info.tables.at(-1).pages.push(p); } } }
+        if (!info.tables.at(-1)?.pages) info.tables.push({ name: 'PDF', rows: [], pages: [] }); const T = info.tables.at(-1); for (const r of [...lay.rows, ...lay.foot.map(l => loose(l))]) { T.rows.push(r); T.pages.push(p); } cells = []; info.openL = info.openR = false; info.lay = true; }
       if (p % 5 === 0) toast(`PDF의 표를 읽고 있습니다… ${p} / ${pdf.numPages}쪽`, 6e5);
       if (cells.length) { for (let i = it.length - 1; i >= 0; i--) { const [x, y] = vp.convertToViewportPoint(it[i].x + Math.min(it[i].w, 4) / 2, it[i].y + it[i].h * .3), z = cells.find(q => x >= q.x - 3 && x <= q.x + q.w + 3 && y >= q.y - 3 && y <= q.y + q.h + 3); if (z) (z.it = z.it || []).push(...it.splice(i, 1)); }
         const byLine = l => { const o = []; for (const i of l.sort((a, b) => b.y - a.y || a.x - b.x)) { const k = o.at(-1); k && Math.abs(k[0].y - i.y) <= i.h * .5 ? k.push(i) : o.push([i]); } return o; };
@@ -110,21 +118,30 @@ async function ocr(canvas, info) {
     catch { throw Error('그림 글자 인식을 시작하지 못했습니다. 브라우저를 최신 버전으로 올리거나 엑셀·한글 파일을 올려 주세요.'); } finally { URL.revokeObjectURL(url); }
   }
   info.ocr = true; info.conf = info.conf || [];
-  const say = async (c, psm) => { await ocrW.setParameters({ tessedit_pageseg_mode: psm }); const { data } = await ocrW.recognize(c); const t = data.text.split('\n').map(x => x.replace(/^[|\s]+|[|\s]+$/g, '')).filter(Boolean); if (t.length) info.conf.push(data.confidence); if (data.confidence < 85) (info.low = info.low || []).push(...t.map(x => E.squash(x)).filter(x => x.length > 1)); return t.map(x => x.replace(/[“”"*‘’'`]([가-힣A-Za-z ]{1,12})[”"’'`]/g, '‘$1’')); };
+  const say = async (c, psm) => { await ocrW.setParameters({ tessedit_pageseg_mode: psm }); const { data } = await ocrW.recognize(c); const t = data.text.split('\n').map(x => x.replace(/^[|\s]+|[|\s]+$/g, '').replace(/모둘/g, '모둠').replace(/또령(?=한|하)/g, '또렷')).filter(Boolean); if (t.length) info.conf.push(data.confidence); if (data.confidence < 85) (info.low = info.low || []).push(...t.map(x => E.squash(x)).filter(x => x.length > 1)); return t.map(x => x.replace(/[“”"*‘’'`]([가-힣A-Za-z ]{1,12})[”"’'`]/g, '‘$1’')); };
   const W = canvas.width, H = canvas.height, g = canvas.getContext('2d'), { cells, wall, dark } = gridOf(canvas); if (!cells.length) return say(canvas, '6');
   const im = g.getImageData(0, 0, W, H), px = im.data; for (let i = 0; i < W * H; i++) if (wall[i]) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; g.putImageData(im, 0, 0);
-  const c = document.createElement('canvas'), k = c.getContext('2d'); let n = 0;
-  for (const z of cells) { z.text = ''; n++; if (z.ink < 25) continue; if (n % 10 === 0) toast(`표의 글자를 칸별로 인식하고 있습니다… ${n} / ${cells.length}칸`, 6e5); const bs = Grid.bands(dark, wall, W, z), out = [];
-    for (const [y, hh] of bs) { c.width = z.w + 40; c.height = hh + 40; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); k.drawImage(canvas, z.x, y, z.w, hh, 20, 20, z.w, hh); out.push(...await say(c, bs.length > 1 ? '7' : '6')); } z.text = out.join('\n'); }
+  const c = document.createElement('canvas'), k = c.getContext('2d'); let n = 0; const hs = cells.filter(z => z.w > W * .25 && z.ink >= 25).flatMap(z => Grid.bands(dark, wall, W, z)).map(b => b[1]).sort((a, b) => a - b), typ = hs[hs.length >> 1] || 0;
+  for (const z of cells) { z.text = ''; n++; if (z.ink < 25) continue; if (n % 10 === 0) toast(`표의 글자를 칸별로 인식하고 있습니다… ${n} / ${cells.length}칸`, 6e5); const bs = Grid.bands(dark, wall, W, z, typ), out = [];
+    for (const [y, hh] of bs) { c.width = z.w + 40; c.height = hh + 40; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); k.drawImage(canvas, z.x, y, z.w, hh, 20, 20, z.w, hh); out.push(...await say(c, bs.length > 1 || (typ && hh < typ * 1.6) ? '7' : '6')); } if (!out.length && !info.grid && z.w < W * .12 && z.h > typ && typ) out.push(...await say(c, '10')); z.text = out.join('\n') || (!info.grid && z.w < W * .12 && z.ink > typ * 3 ? '?' : ''); if (!info.grid && z.text) { c.width = z.w; c.height = z.h; k.drawImage(canvas, z.x, z.y, z.w, z.h, 0, 0, z.w, z.h); z.crop = c.toDataURL('image/jpeg', .7); } }
   g.fillStyle = '#fff'; for (const z of cells) g.fillRect(z.x - 4, z.y - 4, z.w + 8, z.h + 8); info.tables.push(...Grid.tables(cells).map(rows => ({ name: `표 ${info.tables.length + 1}`, rows })));
   return say(canvas, '6');
+}
+/** 비스듬하거나 그늘진 사진을 반듯하고 하얗게 편다. 칸이 더 잘 나뉠 때만 바꾼다 */
+function straighten(c, info) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, px = g.getImageData(0, 0, W, H).data, a = new Uint8ClampedArray(W * H); for (let i = 0; i < a.length; i++) a[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10;
+  const draw = (o, w, hh) => { c.width = w; c.height = hh; const im = g.createImageData(w, hh); for (let i = 0; i < o.length; i++) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = o[i]; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); };
+  const base = Layout.flat(a, W, H), n0 = Grid.find(base, W, H).cells.length, k = Math.min(1, 1300 / Math.max(W, H)), w = Math.round(W * k), hh = Math.round(H * k);
+  const s = document.createElement('canvas'), sg = s.getContext('2d'); draw(base, W, H); s.width = w; s.height = hh; sg.drawImage(c, 0, 0, w, hh); const q0 = sg.getImageData(0, 0, w, hh).data, D = new Uint8Array(w * hh); for (let i = 0; i < D.length; i++) if (q0[i * 4] < 205) D[i] = 1;
+  const q = Layout.corners(D, w, hh); if (!q) return; const r = Layout.warp(a, W, H, q.map(([x, y]) => [x / k, y / k]), Math.min(2600, Math.max(1800, Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) / k))); if (!r) return;
+  const o = Layout.flat(r.gray, r.W, r.H); if (Grid.find(o, r.W, r.H).cells.length >= Math.max(4, n0)) { draw(o, r.W, r.H); info.fixed = true; }
 }
 async function readImage(file, info) {
   let bm; try { bm = await createImageBitmap(file); } catch { // 사파리의 HEIC 등은 img 로 한 번 더
     const u = URL.createObjectURL(file), im = new Image(); im.src = u; try { await im.decode(); bm = { width: im.naturalWidth, height: im.naturalHeight, im, close: () => URL.revokeObjectURL(u) }; } catch { URL.revokeObjectURL(u); throw Error('이 그림은 브라우저가 열 수 없습니다. PNG나 JPG로 저장해 올려 주세요.'); } }
   const k = Math.min(3, Math.max(1, 2000 / bm.width), 4500 / Math.max(bm.width, bm.height), Math.sqrt(12e6 / (bm.width * bm.height))), c = document.createElement('canvas'); c.width = bm.width * k; c.height = bm.height * k;
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.filter = 'grayscale(1)'; g.imageSmoothingQuality = 'high'; g.drawImage(bm.im || bm, 0, 0, c.width, c.height); bm.close();
-  toast('그림 속 글자를 인식하고 있습니다. 조금 걸릴 수 있습니다…', 6e5); return (await ocr(c, info)).map(text => ({ text, page: 1 }));
+  toast('그림 속 글자를 인식하고 있습니다. 조금 걸릴 수 있습니다…', 6e5); await new Promise(r => setTimeout(r, 30)); straighten(c, info); return (await ocr(c, info)).map(text => ({ text, page: 1 }));
 }
 /** 어떤 파일이든 {tables, lines, ocr} 로 읽는다. 학생 자료·체크리스트·도서목록이 모두 이것을 쓴다 */
 async function readAny(file, grid) {
@@ -144,7 +161,7 @@ async function readAny(file, grid) {
 /** 맥에서 만든 파일은 한글이 자음·모음으로 풀려 있을 수 있어 완성된 글자로 합친다 */
 const nfc = s => typeof s === 'string' ? s.normalize('NFC') : s;
 function sure(o) {
-  for (const t of o.tables) { t.name = nfc(t.name); t.rows = t.rows.map(r => Array.from(r, nfc)); } for (const l of o.lines) l.text = nfc(l.text); if (o.low) o.low = o.low.map(nfc);
+  for (const t of o.tables) { t.name = nfc(t.name); const cr = t.rows.crops; t.rows = t.rows.map(r => Array.from(r, nfc)); if (cr) t.rows.crops = cr; } for (const l of o.lines) l.text = nfc(l.text); if (o.low) o.low = o.low.map(nfc);
   if (o.ocr && confOf(o) < 45) throw Error('그림이 흐리거나 글자가 작아 제대로 읽지 못했습니다. 더 크고 선명한 그림이나 엑셀·한글 파일을 올려 주세요.');
   return o;
 }
@@ -155,7 +172,7 @@ async function load(file) {
   const f = { id: ++seq, name: nfc(file.name) || '붙여넣은 그림', tables: [], records: [], note: '' };
   try {
     const o = await readAny(file); f.tables = o.tables; f.lines = o.lines; f.ocr = o.ocr; f.low = o.low || []; f.poor = o.ocr && confOf(o) < 80;
-    if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈 자리의 띄어쓰기를 알 수 없어 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.' + (o.stray ? ` ${[...o.stray].join(', ')}쪽에는 표 밖에 있어 점검하지 못한 글이 있습니다.` : ''); f.pdf = o.ext === 'pdf';
+    if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈 자리의 띄어쓰기를 알 수 없어 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.' + (o.stray ? ` ${[...o.stray].join(', ')}쪽에는 표 밖에 있어 점검하지 못한 글이 있습니다.` : '') + (o.lay ? ' 표의 선이 온전하지 않아 글자의 자리로 학생을 나누었습니다. 번호와 글이 맞는지 한 번 보세요.' : ''); f.pdf = o.ext === 'pdf';
     build(f); if (f.pdf && f.records.length && (o.openL && o.openR || f.records.every(r => r.area === '기타'))) { f.records = []; f.map = false; f.tables = []; f.err = 'PDF에서 학생별 칸을 나누지 못했습니다. 표가 종이 폭을 넘어 잘렸거나 표의 선이 없는 PDF일 수 있습니다. 나이스에서 엑셀로 내려받아 올리면 가장 정확합니다. 엑셀을 PDF로 바꾸었다면 원래 엑셀을 그대로 올려 주세요.'; } if (!f.records.length && !f.map && !f.err) f.err = '점검할 기록을 찾지 못했습니다.';
   } catch (e) { f.err = errMsg(e); }
   files.push(f);
@@ -163,6 +180,7 @@ async function load(file) {
 function build(f) {
   let st = null; f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`, st); st = rs.state; t.heads = rs.heads; return rs.map(r => Object.assign(r, { tb: t, where: `${t.name} ${r.where}` })); });
   for (const r of f.records) { for (const p of r.parts || []) p.tb = f.tables.find(t => t.rows === p.src) || r.tb; if (r.tb.pages) { r.pdf = true; r.exact = false; r.where = [...new Set(r.parts.map(p => r.tb.pages[p.r]))].map(n => n + '쪽').join('·'); } }
+  for (const r of f.records) r.crops = (r.parts || []).flatMap(p => (p.src || r.tb?.rows)?.crops?.[p.r + ',' + p.c] || []);
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
   finish(f);
 }
@@ -264,7 +282,7 @@ const altHtml = (f, k) => altOf(f) ? `<div class="alt"><b>대안</b> ${!f.alt &&
 function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
   return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${when(r) ? ' · ' + h(when(r)) : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
-  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label>${f.need ? '<span class="tag need">필수</span> ' : ''}<span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${hideNames(h(f.msg))}</div>${altHtml(f, fk(f))}${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}${starLink(f)}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
+  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}${r.crops?.length ? `<div class="crop"><div class="sub">원본 그림(위 글과 견주어 보고, 다르면 ‘고쳐 쓰기’로 고치세요)</div>${r.crops.map(x => `<img alt="원본 그림의 이 칸" src="${x}">`).join('')}</div>` : ''}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label>${f.need ? '<span class="tag need">필수</span> ' : ''}<span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${hideNames(h(f.msg))}</div>${altHtml(f, fk(f))}${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}${starLink(f)}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
   <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">맞춤법·띄어쓰기 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
@@ -278,7 +296,7 @@ function draw(reset) {
   $('list').innerHTML = v.slice(0, shown).map(recHtml).join('') + (v.length > shown ? `<div class="row noprint" style="justify-content:center;margin-top:16px"><button id="more">더 보기 (${(v.length - shown).toLocaleString()}건 남음)</button></div>` : '') + (v.length ? '' : '<p class="block">조건에 맞는 기록이 없습니다.</p>');
 }
 function drawFiles() {
-  $('files').innerHTML = !files.length ? '' : `<div class="scroll"><table><thead><tr><th>올린 파일</th><th>읽은 기록</th><th>영역</th><th></th></tr></thead><tbody>${files.map(f => `<tr><td>${h(f.name)}${f.err ? `<div class="st-bad">${h(f.err)}</div>` : ''}${f.note ? `<div class="sub">${h(f.note)}</div>` : ''}</td><td>${f.err ? '' : f.records.length + '건'}</td><td>${f.err ? '' : `<select data-fa="${f.id}" aria-label="영역 지정"><option value="">자동 구분</option>${E.AREAS.slice(0, -1).map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${E.AREA_NAME[a]}</option>`).join('')}</select>`}</td><td class="row">${f.tables.length ? `<button data-fm="${f.id}">열 지정</button>` : ''}<button data-fd="${f.id}">빼기</button></td></tr>${f.map ? `<tr><td colspan="4">${mapHtml(f)}</td></tr>` : ''}`).join('')}</tbody></table></div>`;
+  $('files').innerHTML = !files.length ? '' : `<div class="scroll"><table><thead><tr><th>올린 파일</th><th>읽은 기록</th><th>영역</th><th></th></tr></thead><tbody>${files.map(f => `<tr><td>${h(f.name)}${f.err ? `<div class="st-bad">${h(f.err)}</div>` : ''}${f.note ? `<div class="sub">${h(f.note)}</div>` : ''}</td><td>${f.err ? '' : f.records.length + '건'}</td><td>${f.err ? '' : `<select data-fa="${f.id}" aria-label="영역 지정"><option value="">자동 구분</option>${E.AREAS.slice(0, -1).map(a => `<option value="${a}" ${f.area === a ? 'selected' : ''}>${E.AREA_NAME[a]}</option>`).join('')}</select>`}</td><td class="row">${(f.ocr || f.pdf) && f.records.length ? `<button data-conv="${f.id}">엑셀로 변환해 받기</button>` : ''}${f.tables.length ? `<button data-fm="${f.id}">열 지정</button>` : ''}<button data-fd="${f.id}">빼기</button></td></tr>${f.map ? `<tr><td colspan="4">${mapHtml(f)}</td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 const COLS = [['', '사용 안 함'], ['번호', '번호'], ['성명', '성명'], ['학년', '학년'], ['반', '반'], ['과목', '과목'], ['영역', '영역'], ['학기', '학기'], ['내용', '점검할 내용']];
 function mapHtml(f) {
@@ -402,6 +420,12 @@ $('rep').onclick = () => {
     toast(items.size ? '나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.' : '엑셀 파일이 아니어서 ‘점검 목록’만 담았습니다. 나이스 엑셀을 올리면 양식 그대로 색칠해 드립니다.', 8000);
   } finally { for (const r of rs) r.text = now.get(r); recheck(); applyBooks(); draw(); }
 };
+/** 사진·PDF에서 읽은 결과를 엑셀로. 고쳐 쓴 글이 있으면 고친 글을 담는다 */
+function saveConverted(f) {
+  const rows = f.records.map(r => ({ kind: r.low ? 2 : 0, marks: [], v: [r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], r.subject, r.term, r.text, r.low ? '글자 인식 불확실: 원본 확인' : '', r.where] }));
+  saveXlsx(Report.build([], [{ name: '변환한 자료', head: ['학년', '반', '번호', '성명', '영역', '과목', '학기', '특기사항', '비고', '위치'], widths: [6, 6, 6, 10, 20, 12, 6, 90, 26, 14], center: [0, 1, 2, 3, 4, 5, 6], tint: [8, 8], rows }], x => x, fflate), dated('saenggibu_converted')); toast('읽은 결과를 엑셀로 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
+}
+$('files').addEventListener('click', e => { const f = files.find(x => x.id == e.target.dataset.conv); if (f) saveConverted(f); });
 $('bxls').onclick = () => { if (!bookRows().length) return toast('고칠 도서가 없습니다.'); saveXlsx(Report.build([], [bookList()], x => x, fflate), dated('saenggibu_books')); };
 
 /* ---------- 학교 체크리스트 ---------- */
