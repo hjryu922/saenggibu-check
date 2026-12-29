@@ -50,26 +50,57 @@ function readXmlDoc(u8, ext) {
 }
 class CMaps { async fetch({ name }) { const b = CMAP_DATA[name]; if (!b) throw Error('cmap ' + name); return { cMapData: Uint8Array.from(atob(b), c => c.charCodeAt(0)), compressionType: 1 }; } }
 const join = ln => { let s = '', e = null; for (const i of [...ln].sort((a, b) => a.x - b.x)) { if (e !== null && i.x - e > i.h * .2) s += ' '; s += i.s; e = i.x + i.w; } return s; };
+/** 표 밖의 한 줄을 넓은 빈 곳에서 나눈다: 쪽 번호 ‘1 / 5’, 학급, 사용자명 */
+function loose(l) {
+  const o = []; for (const i of [...l].sort((a, b) => a.x - b.x)) { const k = o.at(-1), e = k && Math.max(...k.map(x => x.x + x.w)); k && i.x - e < i.h * 1.5 ? k.push(i) : o.push([i]); }
+  const c = o.map(x => join(x).trim()), m = /^(\d+)\s*\/\s*(\d+)(?:\s|$)/.exec(c.join(' ')); return m && c.join('').length < 40 ? [m[1], '/', m[2]] : c;
+}
+/** 칸 안에서 줄이 바뀐 자리를 표시해 둔다. wrap: [줄 끝이 남은 횟수, 전체]. 글자가 더 들어갈 자리가 남았는데 줄이 바뀌었으면 낱말 단위로 바꾼 문서다 */
+function unwrap(ls, wrap) {
+  const box = ls.map(l => { const t = join(l), a = Math.min(...l.map(x => x.x)), b = Math.max(...l.map(x => x.x + x.w)); return { w: b - a, b, h: l[0].h, n: [...t.trim()].reduce((n, c) => n + (c >= '\u1100' ? 1 : .5), 0) }; });
+  if (ls.length > 1) { const right = Math.max(...box.map(x => x.b)), z = box.pop(); if (z.n > 5) wrap.last.push(z.w / z.n); wrap.full.push(...box.map(x => ({ ...x, gap: right - x.b }))); }
+  return ls.map(join).join('\u0001');
+}
+/** 낱말 단위로 줄을 바꾼 문서인가. 양쪽 맞춤이면 벌어진 정도(마지막 줄의 글자 폭과 견줌)로 본다 */
+function byWords({ last, full }) {
+  if (full.length < 4) return true; const u = last.sort((a, b) => a - b)[last.length >> 1];
+  return full.filter(x => x.gap > x.h * 1.05 || (u && x.w - x.n * u > x.h * 1.05)).length / full.length > .25;
+}
 async function readPdf(u8, info) {
-  const pdf = await pdfjsLib.getDocument({ data: u8, isEvalSupported: false, CMapReaderFactory: CMaps, useWorkerFetch: false, disableFontFace: true, useSystemFonts: false }).promise, lines = [];
+  const pdf = await pdfjsLib.getDocument({ data: u8, isEvalSupported: false, CMapReaderFactory: CMaps, useWorkerFetch: false, disableFontFace: true, useSystemFonts: false }).promise, lines = [], wrap = { last: [], full: [] };
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p), it = (await page.getTextContent()).items.filter(i => i.str.trim()).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || 9 }));
-    if (it.reduce((n, i) => n + i.s.length, 0) < 5) { // 글자가 없는 쪽은 스캔본: 그림으로 바꾸어 인식
+    if (it.reduce((n, i) => n + i.s.length, 0) < 5 || E.garbled(it.map(i => i.s).join(''))) { // 글자가 없거나 글자 정보가 깨진 쪽: 그림으로 바꾸어 인식
       const v = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(4, 2200 / Math.max(v.width, 1)) }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
       await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; toast(`스캔한 쪽의 글자를 인식하고 있습니다… ${p} / ${pdf.numPages}쪽`, 6e5); lines.push(...(await ocr(c, info)).map(text => ({ text, page: p }))); c.width = 0; continue;
     }
-    if (info.grid) { const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; const { cells } = gridOf(c); c.width = 0;
+    { const vp = page.getViewport({ scale: 2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; const { cells, side } = gridOf(c, info.grid ? 0 : 24); if (side) { if (side[0] > 60 && side[1] < 20) info.openL = true; if (side[1] > 60 && side[0] < 20) info.openR = true; } c.width = 0; const whole = it.slice();
+      if (p % 5 === 0) toast(`PDF의 표를 읽고 있습니다… ${p} / ${pdf.numPages}쪽`, 6e5);
       if (cells.length) { for (let i = it.length - 1; i >= 0; i--) { const [x, y] = vp.convertToViewportPoint(it[i].x + Math.min(it[i].w, 4) / 2, it[i].y + it[i].h * .3), z = cells.find(q => x >= q.x - 3 && x <= q.x + q.w + 3 && y >= q.y - 3 && y <= q.y + q.h + 3); if (z) (z.it = z.it || []).push(...it.splice(i, 1)); }
-        for (const z of cells) { const o = []; for (const i of (z.it || []).sort((a, b) => b.y - a.y || a.x - b.x)) { const l = o.at(-1); l && Math.abs(l[0].y - i.y) <= i.h * .5 ? l.push(i) : o.push([i]); } z.text = o.map(join).join('\n'); } info.tables.push(...Grid.tables(cells).map(rows => ({ name: '표', rows }))); } }
+        const byLine = l => { const o = []; for (const i of l.sort((a, b) => b.y - a.y || a.x - b.x)) { const k = o.at(-1); k && Math.abs(k[0].y - i.y) <= i.h * .5 ? k.push(i) : o.push([i]); } return o; };
+        for (const z of cells) z.text = info.grid ? byLine(z.it || []).map(join).join('\n') : unwrap(byLine(z.it || []), wrap);
+        const ts = Grid.tables(cells); if (info.grid) info.tables.push(...ts.map(rows => ({ name: '표', rows })));
+        else { // 학생 자료: 모든 쪽을 한 표로 이어 엑셀과 똑같이 읽는다. 표 밖의 제목·학급·쪽 번호 줄도 제자리에 넣는다
+          const out = byLine(it.slice()).map(l => ({ y: vp.convertToViewportPoint(0, l[0].y)[1], rows: [loose(l)] })), all = [...out, ...ts.map(rows => ({ y: rows.top, rows }))].sort((a, b) => a.y - b.y);
+          for (const b of all) for (const r of b.rows) {
+            let row = r; if (b.rows.top === undefined) { // 표 밖: 제목이 바뀌면 새 표, 학급과 쪽 번호만 남긴다
+              const s = r.join(' ').trim(), T = info.tables.at(-1); if (!s) continue;
+              if (/학교생활기록부\s*\S/.test(s) && s.length < 60) { if (T?.title !== E.squash(s)) info.tables.push({ name: 'PDF', title: E.squash(s), rows: [[s]], pages: [p] }); continue; }
+              const m = /\d\s*학년\s*\d{1,2}\s*반/.exec(s); if (m && s.length < 60) row = [m[0]]; else if (row[1] !== '/') { if (!/사용자명|^20[\d\s.년월일:]*$|출력/.test(s) && !E.areaOf(s) && s.length > 14) (info.stray = info.stray || new Set()).add(p); else if (E.areaOf(s) && s.length < 40) row = [s]; else continue; if (s.length > 14 && !E.areaOf(s)) continue; }
+            }
+            if (!info.tables.at(-1)?.pages) info.tables.push({ name: 'PDF', rows: [], pages: [] }); const T = info.tables.at(-1); T.rows.push(row); T.pages.push(p);
+          } }
+        if (!info.grid) it.splice(0, it.length, ...whole); } }
     it.sort((a, b) => b.y - a.y || a.x - b.x); let ln = [];
     const push = () => { if (!ln.length) return; lines.push({ text: join(ln), page: p }); ln = []; };
     for (const i of it) { if (ln.length && Math.abs(ln[0].y - i.y) > i.h * .5) push(); ln.push(i); } push();
   }
+  if (!info.grid) { const cells = []; for (const t of info.tables) for (const r of t.rows) r.forEach((c, i) => { if (/\S/.test(c)) cells.push([r, i]); }); const byWord = byWords(wrap), out = E.unbreak(cells.map(([r, i]) => r[i]), byWord); cells.forEach(([r, i], n) => { r[i] = out[n] + (byWord ? ' ' : ''); }); } // 끝의 공백은 다음 쪽 글과 이을 때 쓰인다
   await pdf.destroy(); return lines;
 }
 /* 그림 글자 인식: 엔진과 한국어 자료가 이 파일 안에 들어 있어 그림이 밖으로 나가지 않는다 */
 let ocrW = null;
-function gridOf(canvas) { const { width: W, height: H } = canvas, p = canvas.getContext('2d').getImageData(0, 0, W, H).data, a = new Uint8Array(W * H); for (let i = 0; i < a.length; i++) a[i] = (p[i * 4] * 3 + p[i * 4 + 1] * 6 + p[i * 4 + 2]) / 10; return Grid.find(a, W, H); }
+function gridOf(canvas, short) { const { width: W, height: H } = canvas, p = canvas.getContext('2d').getImageData(0, 0, W, H).data, a = new Uint8Array(W * H); for (let i = 0; i < a.length; i++) a[i] = (p[i * 4] * 3 + p[i * 4 + 1] * 6 + p[i * 4 + 2]) / 10; return Grid.find(a, W, H, short); }
 const b64 = id => fflate.gunzipSync(Uint8Array.from(atob($(id).textContent.trim()), c => c.charCodeAt(0)));
 async function ocr(canvas, info) {
   if (!ocrW) {
@@ -124,14 +155,14 @@ async function load(file) {
   const f = { id: ++seq, name: nfc(file.name) || '붙여넣은 그림', tables: [], records: [], note: '' };
   try {
     const o = await readAny(file); f.tables = o.tables; f.lines = o.lines; f.ocr = o.ocr; f.low = o.low || []; f.poor = o.ocr && confOf(o) < 80;
-    if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈이 섞여 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.';
-    build(f); if (!f.records.length && !f.map) f.err = '점검할 기록을 찾지 못했습니다.';
+    if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈 자리의 띄어쓰기를 알 수 없어 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.' + (o.stray ? ` ${[...o.stray].join(', ')}쪽에는 표 밖에 있어 점검하지 못한 글이 있습니다.` : ''); f.pdf = o.ext === 'pdf';
+    build(f); if (f.pdf && f.records.length && (o.openL && o.openR || f.records.every(r => r.area === '기타'))) { f.records = []; f.map = false; f.tables = []; f.err = 'PDF에서 학생별 칸을 나누지 못했습니다. 표가 종이 폭을 넘어 잘렸거나 표의 선이 없는 PDF일 수 있습니다. 나이스에서 엑셀로 내려받아 올리면 가장 정확합니다. 엑셀을 PDF로 바꾸었다면 원래 엑셀을 그대로 올려 주세요.'; } if (!f.records.length && !f.map && !f.err) f.err = '점검할 기록을 찾지 못했습니다.';
   } catch (e) { f.err = errMsg(e); }
   files.push(f);
 }
 function build(f) {
   let st = null; f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`, st); st = rs.state; t.heads = rs.heads; return rs.map(r => Object.assign(r, { tb: t, where: `${t.name} ${r.where}` })); });
-  for (const r of f.records) for (const p of r.parts || []) p.tb = f.tables.find(t => t.rows === p.src) || r.tb;
+  for (const r of f.records) { for (const p of r.parts || []) p.tb = f.tables.find(t => t.rows === p.src) || r.tb; if (r.tb.pages) { r.pdf = true; r.exact = false; r.where = [...new Set(r.parts.map(p => r.tb.pages[p.r]))].map(n => n + '쪽').join('·'); } }
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
   finish(f);
 }

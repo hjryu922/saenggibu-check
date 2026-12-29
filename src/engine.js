@@ -100,7 +100,7 @@ const Engine = (() => {
         let v = row[t.i] || '', hope = false, col = t.i, src = String(raw[t.i] ?? '').replace(/\r\n?/g, '\n');
         // 진로활동의 '희망분야' 칸: 이름표 오른쪽에 값이 있다
         if (squash(v) === '희망분야') { const i = row.findIndex((c, i) => i > t.i && c); hope = true; col = i < 0 ? t.i : i; v = `희망분야: ${row[i] || ''}`.trim(); }
-        else if (/^희망분야\s*[:：]/.test(v)) hope = true;
+        else if (/^희망분야\s*[:：]/.test(v)) hope = true; else if (/^희망분야\s+\S/.test(v) && v.length < 60) { hope = true; v = v.replace(/^희망분야\s+/, '희망분야: '); }
         if (!has && !(cols[t.i] && row.some((c, i) => c && i !== t.i && !map.ids[cols[i]] && /^(일자|장소|시간|수상|등급)/.test(cols[i] || '')))) { // 쪽이 나뉘어 이어지는 줄
           if (v && last[t.i]) join(last[t.i], raw[t.i], r);
           return;
@@ -127,6 +127,19 @@ const Engine = (() => {
     });
     out.heads = heads; out.state = map ? { map, cur, last, ctx, pre } : prev; return out;
   }
+  /** PDF에서 줄이 바뀐 자리(\u0001)를 잇는다. byWord: 낱말 단위로 줄을 바꾼 문서. 아니면 같은 문서에 나온 낱말로 띄어 쓸지 가린다 */
+  function unbreak(texts, byWord) {
+    if (byWord) return texts.map(t => t.replace(/\s*\u0001\s*/g, ' '));
+    const words = new Map(), bare = w => w.replace(/^[^가-힣A-Za-z0-9]+|[^가-힣A-Za-z0-9]+$/g, '');
+    for (const t of texts) for (const w of t.split(/\s+/)) if (w && !w.includes('\u0001')) { const k = bare(w); if (k) words.set(k, (words.get(k) || 0) + 1); }
+    const END = /(?:[을를은는의에도와과며고로]|하여|에서|까지|부터|처럼|보다|하게|있는|하는|적인|[.,!?])$/;
+    return texts.map(t => { const ps = t.split('\u0001'); let s = ps[0]; for (const n of ps.slice(1)) {
+      const l = /(\S*)$/.exec(s)[1], r = /^\S*/.exec(n)[0], L = bare(l), R = bare(r);
+      const gap = /\s$/.test(s) || /^\s/.test(n) || !l || /[.,!?]$/.test(l) || (!words.has(bare(l + r)) && ((words.has(L) && (words.has(R) || L.length > 1)) || (R.length > 1 && words.has(R) && L.length > 1) || (END.test(l) && L.length > 1)));
+      s = gap ? s.trimEnd() + ' ' + n.trimStart() : s + n; } return s; });
+  }
+  /** 글자 정보가 깨진 PDF인가: 한글·영문·숫자·문장부호가 아닌 글자가 많다 */
+  const garbled = s => { const t = String(s).replace(/\s/g, ''), bad = t.replace(/[가-힣ㄱ-ㆎ\u1100-\u11ff一-龥\x21-\x7e·‘’“”「」『』《》〈〉○◯□…–—~※℃%①-⑳Ⅰ-Ⅻ～：，．（）]/g, '').length; return t.length > 20 && bad / t.length > .25; };
   /** 표가 없는 문서(PDF·줄글): 영역 제목을 기준으로 나눈다. */
   function linesToRecords(lines) {
     const out = []; let area = '기타', cur = null, name = '', sect = false;
@@ -374,6 +387,6 @@ const Engine = (() => {
     for (const x of findings.filter(x => x.fix !== undefined && x.end > x.start).sort((a, b) => b.start - a.start)) if (x.end <= end) { t = t.slice(0, x.start) + x.fix + t.slice(x.end); end = x.start; }
     return t.trim();
   }
-  return { applyFixes, person, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, linesToBooks, rawMatch, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
+  return { unbreak, garbled, applyFixes, person, limKey, AREAS, AREA_NAME, bytes, maskName, areaOf, tableToRecords, linesToRecords, parseBooks, matchBook, suggest, linesToBooks, rawMatch, checkIsbn, validIsbn, tableToBooks, checkAll, sentences, normT, squash };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
