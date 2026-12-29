@@ -313,9 +313,12 @@ const Engine = (() => {
     if (['수상', '자격증', '학적', '봉사', '출결'].includes(rec.area)) return f.sort((a, b) => a.start - b.start);
     if (fmt.ending) for (const m of T.matchAll(/(지도|안내|격려|독려|교육)(함|하였음|했음)(?=[.\s,]|$)/g)) if (m[1] === '지도' || /(록|게) $/.test(T.slice(0, m.index))) add(m.index, m.index + m[0].length, 'warn', '교사 입장의 서술', '교사가 한 일로 읽힐 수 있습니다. 학생이 한 활동으로 바꿔 쓰는지 확인하세요.');
     if (fmt.ending) for (const x of sentences(T)) {
-      const core = x.s.replace(/[.!?\s"'”’」』)\]]+$/, ''); if (core.length < 6 || (rec.hope && x.start === 0)) continue;
+      // 끝에 붙은 괄호 표기 ‘(축구부: 방과후학교스포츠클럽)(34시간)’는 문장이 아니므로 떼고 본다
+      let body = x.s, tag = ''; for (let m; (m = /[\s,.]*[(（][^()（）]*[)）][\s,.]*$/.exec(body)); body = body.slice(0, m.index)) tag = m[0] + tag;
+      const core = body.replace(/[.!?\s"'”’」』)\]]+$/, ''), club = /스포츠\s?클럽/.test(tag); if (core.length < 6 || (rec.hope && x.start === 0) || /스포츠\s?클럽(?:\s?\d+\s?시간)?$/.test(core) || (tag && core.split(/\s+/).length < 3 && !/[다요까죠]$/.test(core))) continue;
       const e = core.at(-1), j = jong(e), pos = x.start + core.length;
       if (/[다요까죠]$/.test(core)) add(Math.max(x.start, pos - 4), pos, 'warn', '문장 종결', '명사형 어미(~함, ~임, ~음)로 끝나지 않습니다.', '기재요령 서술형 항목 입력');
+      else if (club) continue;
       else if (j >= 0 && ![16, 10].includes(j) && rec.exact) add(Math.max(x.start, pos - 4), pos, 'info', '문장 종결', '명사형 어미로 끝나는지 확인하세요.', '기재요령 서술형 항목 입력');
       else if (rec.exact && !/[.!?]["'”’」』)\]]*$/.test(x.s)) add(Math.max(x.start, pos - 2), pos, 'info', '마침표 없음', '문장 끝에 마침표가 없습니다.');
     }
