@@ -21,7 +21,43 @@ const Context = (() => {
   const TURN = /지만|으나|하나 |이나 |했으나|였으나|더니|에서 벗어|극복|변화|변하|바뀌|점차|점점|차츰|처음|학기 초|초반|하였는데|는데|반면|때로|아니라|않|없|보다|도 하/;
   const quoted = T => { const q = []; for (const m of T.matchAll(/‘[^’\n]{0,80}’|“[^”\n]{0,120}”|"[^"\n]{0,120}"|'[^'\n]{0,80}'|『[^』\n]*』|「[^」\n]*」|《[^》\n]*》|<[^>\n]*>/g)) q.push([m.index, m.index + m[0].length]); return q; };
 
-  /** add(시작, 끝, 심각도, 이름, 설명, 근거, 고칠 말) */
+  /* ---------- 대안 만들기 ---------- */
+  const setJong = (c, n) => String.fromCharCode(c.charCodeAt(0) - Math.max(0, jong(c)) + n), closed = s => jong(s.at(-1)) > 0;
+  const BU = /(?:답|롭|렵|렴|깝|겁|럽|업|쉽|맙|돕|둡|눕|굽|줍|맵|곱|볍)$/;
+  /** 줄기 → 명사형: 하→함, 있→있음, 돕→도움, 만들→만듦 */
+  function noun(st) {
+    if (/했$/.test(st)) return st.slice(0, -1) + '함'; if (/하였$/.test(st)) return st.slice(0, -2) + '함'; if (/됐$/.test(st)) return st.slice(0, -1) + '됨'; if (/되었$/.test(st)) return st.slice(0, -2) + '됨';
+    const c = st.at(-1), j = jong(c); if (j < 0) return ''; if (j === 0) return st.slice(0, -1) + setJong(c, 16); if (j === 8) return st.slice(0, -1) + setJong(c, 10);
+    if (BU.test(st) && !/(?:잡|입|뽑|씹|접)$/.test(st)) return st.slice(0, -1) + setJong(c, 0) + '움'; return st + '음';
+  }
+  /** 명사형 → 줄기: 함→하, 있음→있, 어려움→어렵. 모르면 '' */
+  function stem(s) {
+    const c = s.at(-1), p = s.at(-2) || ''; if (c === '음') return jong(p) > 0 ? s.slice(0, -1) : '';
+    if (c === '움' && p) return /[배채키싸세비깨치피태지띄외끼]/.test(p) ? s.slice(0, -1) + '우' : jong(p) === 0 ? s.slice(0, -2) + setJong(p, 17) : '';
+    const j = jong(c); return j === 16 ? s.slice(0, -1) + setJong(c, 0) : j === 10 ? s.slice(0, -1) + setJong(c, 8) : '';
+  }
+  /** 풀이말 끝 → 명사형 어미: 하였다→함, 있습니다→있음, 먹는다→먹음. 모르면 '' */
+  function toNoun(w) {
+    let m; if ((m = /^(.*?)(?:습니다|습니까)$/.exec(w)) && m[1]) return noun(m[1]);
+    if ((m = /^(.+)(?:니다|니까)$/.exec(w)) && jong(m[1].at(-1)) === 17) return m[1].slice(0, -1) + setJong(m[1].at(-1), 16);
+    if ((m = /^(.*?)(?:했어요|했지요|했죠|해요)$/.exec(w))) return m[1] + '함'; if (!/.다$/.test(w)) return '';
+    const s = w.slice(0, -1); if (/[가-힣]는$/.test(s) && jong(s.at(-2)) > 0) return noun(s.slice(0, -1)); if (/.든$/.test(s)) return s.slice(0, -1) + '듦'; if (/이끈$/.test(s)) return s.slice(0, -1) + '끎'; if (/^[안산논운든건분문연돈둔끈]$/.test(s)) return ''; // 알다·살다처럼 ㄹ이 빠진 말은 가리기 어렵다
+    if (jong(s.at(-1)) === 0 && !/[하되이나지리가오보주기치히키우르내서크쓰느뜨끄타켜펴자사두누추꾸배세떼메매대재새깨애개쉬뛰휘띄프쁘시비디티미러터]$/.test(s)) return s + '임'; // 이름씨 + 다: 문화다
+    return jong(s.at(-1)) === 4 ? s.slice(0, -1) + setJong(s.at(-1), 16) : noun(s);
+  }
+  const ADJ = /(?:강|성실|우수|탁월|풍부|다양|온화|차분|활발|정확|꼼꼼|친절|세심|분명|뚜렷|원만|명랑|쾌활|침착|신중|투철|겸손|정직|훌륭|능숙|적합|철저|진지|순수|솔직|유연|예리|섬세|건강|특별|충분|부족|유능)하$|(?:뛰어나|좋|높|많|깊|넓|크|있|없|밝|바르|빠르|이)$/;
+  /** 줄기 → ‘~다는’: 하→한다는, 강하→강하다는, 먹→먹는다는 */
+  const quote = st => ADJ.test(st) ? st + '다는' : closed(st) ? (jong(st.at(-1)) === 8 ? st.slice(0, -1) + setJong(st.at(-1), 4) + '다는' : st + '는다는') : st.slice(0, -1) + setJong(st.at(-1), 4) + '다는';
+  /** 긴 문장을 가운데에 가까운 ‘~며, ~고’에서 둘로 나눈다 */
+  function splitAt(s) {
+    let best = null; for (const m of s.matchAll(/([가-힣]+?)(으며|며|고)(,? )(?=[가-힣])/g)) {
+      if (/^(?:그리|라|다|이라|하라|한다|보)$/.test(m[1]) || /(?:다|라|자|냐)$/.test(m[1]) || m.index < 25 || s.length - m.index < 25) continue; const st = m[1], n = /^이$/.test(st) ? '임' : m[2] === '고' && [17, 7, 19].includes(jong(st.at(-1))) ? '' : noun(st); if (!n) continue;
+      const d = Math.abs(m.index - s.length / 2); if (!best || d < best.d) best = { d, i: m.index, len: m[0].length, n };
+    } return best && { i: best.i, len: best.len, to: best.n + '. ' };
+  }
+  const SYN = { 통해: '‘~(으)로’, ‘~하면서’', 활동에: '‘과정에’, ‘일에’', 활동을: '‘과제를’, ‘일을’', 친구들과: '‘급우들과’, ‘함께’', 친구들의: '‘급우들의’', 친구들에게: '‘급우들에게’', 자신의: '‘스스로의’, 또는 빼기', 적극적으로: '‘앞장서서’, ‘능동적으로’', 성실하게: '‘꾸준히’, ‘빠짐없이’', 다양한: '‘여러’, ‘갖가지’', 매우: '‘무척’, 또는 빼기', 태도를: '‘자세를’, ‘모습을’', 모습을: '‘태도를’, ‘자세를’', 노력을: '‘힘씀을’, ‘애씀을’', 대해: '‘~을/를’, ‘~에 관해’', 위해: '‘~하려고’, ‘~하도록’' };
+
+  /** add(시작, 끝, 심각도, 이름, 설명, 근거, 고칠 말, 대안). 대안은 글(문자열)이거나 { s, e, to, show } 로 그 자리를 바꾼다 */
   function check(T, S, add, exact = true) {
     const Q = quoted(T), inQ = i => Q.some(q => i >= q[0] && i < q[1]), hit = new Set();
     const put = (s, e, ...x) => { if (inQ(s) || hit.has(s)) return; hit.add(s); add(s, e, ...x); };
@@ -31,6 +67,15 @@ const Context = (() => {
       const mid = to.replace('$1', m[1]), a = s, b = e; while (s && ko(T[s - 1])) s--; if (!/ $/.test(m[0])) while (e < T.length && ko(T[e])) e++; // 낱말 전체를 보여 준다
       const fix = T.slice(s, a) + mid + T.slice(b, e); put(s, e, 'warn', '맞춤법', `‘${fix.trim()}’ 표기가 맞는지 확인하세요.`, '', fix);
     }
+    const pairAlt = (w, i, s, x, core) => {
+      if (/^왜냐/.test(w)) { const st = stem(core); return st && x.start + core.length ? { s: x.start + core.length - 1 - (/[음움]$/.test(core) ? 1 : 0), e: x.start + core.length, to: st.slice(core.length - 1 - (/[음움]$/.test(core) ? 1 : 0)) + '기 때문임', show: `…${(st + '기 때문임').slice(-18)}` } : '문장 끝을 ‘~하기 때문임’으로 고치기'; }
+      const rest = s.slice(i + w.length + 1); if (w === '비록') { const m = /([가-힣]+)(고|며) /.exec(rest); if (m && !/[다라자]$/.test(m[1])) { const p = i + w.length + 1 + m.index; return { s: x.start + p, e: x.start + p + m[0].length - 1, to: m[1] + '지만', show: `비록 ${rest.slice(0, m.index).slice(-20)}${m[1]}지만 …` }; } }
+      return { s: x.start + i, e: x.start + i + w.length + 1, to: '', show: `‘${w}’을(를) 빼고 “${rest.slice(0, 24)}${rest.length > 24 ? '…' : ''}”` };
+    };
+    const topicAlt = (w, s, x, core) => { const st = stem(core); if (!st) return '문장 끝을 ‘~라는 점임’으로 고치기'; const to = /이유|까닭|계기/.test(w) ? st + '기 때문임' : /꿈|목표|희망/.test(w) ? st + (closed(st) ? '는' : '는') + ' 것임' : quote(st) + ' 점임'; let k = 0; while (k < core.length && core[k] === to[k]) k++; return { s: x.start + k, e: x.start + core.length, to: to.slice(k), show: `${core.length > 26 ? '…' : ''}${to.slice(-26)}` }; };
+    const meAlt = (w, s) => { const own = /의$/.test(w), n = w === '저희' ? '모둠원들이' : own ? '자신의' : ''; return n ? { s, e: s + w.length, to: n, show: n } : { s, e: s + w.length + 1, to: '', show: `‘${w}’를 빼고 “${T.slice(s + w.length + 1, s + w.length + 21)}…”` }; };
+    const longAlt = (w, s) => { const to = w.replace(/([가-힣]{2}(?:을|를|에서|으로|하고|하며|하여|하는|있는|적인|에게|통해|위해|에))(?=[가-힣]{2})/g, '$1 '); return to === w ? '낱말 사이를 띄어 쓰기' : { s, e: s + w.length, to, show: to }; };
+    const cutAlt = (s, x) => { const c = splitAt(s); return c ? { s: x.start + c.i, e: x.start + c.i + c.len, to: c.to, show: `…${s.slice(Math.max(0, c.i - 14), c.i)}${c.to}${s.slice(c.i + c.len, c.i + c.len + 14)}…` } : '이어진 내용을 두세 문장으로 나누기'; };
     // 조사
     for (const m of T.matchAll(/[가-힣]{2,}/g)) {
       const w = m[0], e = m.index + w.length; let p = '', st = '';
@@ -40,25 +85,25 @@ const Context = (() => {
         else if (((c === '은' || c === '이' || c === '과') && j === 0 || (c === '는' || c === '가') && j > 0 || c === '로' && j > 0 && j !== 8) && NS.has(st) && !WORD.test(w)) p = c; }
       if (p) put(m.index, e, 'warn', '조사 확인', `받침에 맞는 조사는 ‘${st + swap[p]}’입니다.`, '', st + swap[p]);
     }
-    for (const m of T.matchAll(/([가-힣]*(?:[가-힣]을을|를를|에서에서|에게에게|으로으로|하며하며|하고하고|함함|했했|였였))(?=[\s.,]|$)/g)) if (!/[가마노고]을을$|포함함$/.test(m[0])) put(m.index, m.index + m[0].length, 'warn', '되풀이', '같은 글자가 두 번 들어간 것 같습니다.');
+    for (const m of T.matchAll(/([가-힣]*(?:[가-힣]을을|를를|에서에서|에게에게|으로으로|하며하며|하고하고|함함|했했|였였))(?=[\s.,]|$)/g)) if (!/[가마노고]을을$|포함함$/.test(m[0])) put(m.index, m.index + m[0].length, 'warn', '되풀이', '같은 글자가 두 번 들어간 것 같습니다.', '', m[0].replace(/(을)을$|(를)를$|(에서)에서$|(에게)에게$|(으로)으로$|(하며)하며$|(하고)하고$|(함)함$|(했)했$|(였)였$/, (x, ...g) => g.slice(0, 10).find(Boolean)));
     // 이어서 두 번 적은 말
     for (const m of T.matchAll(/([가-힣]{2,})(\s+)(?=([가-힣]+))/g)) if (m[1] === m[3] && !REDUP.test(m[1])) put(m.index, m.index + m[0].length + m[3].length, 'warn', '되풀이', `‘${m[1]}’이(가) 이어서 두 번 적혀 있습니다.`, '', m[1]);
-    for (const m of T.matchAll(/([가-힣]+)를 ([가-힣]+)[을를] (?=[가-힣])/g)) if (NS.has(m[1]) && NS.has(m[2])) put(m.index, m.index + m[0].length - 1, 'info', '문장 호응', '‘~을/를’이 잇달아 나옵니다. 하나를 ‘의’나 다른 말로 바꿀지 확인하세요.');
+    for (const m of T.matchAll(/([가-힣]+)를 ([가-힣]+)[을를] (?=[가-힣])/g)) if (NS.has(m[1]) && NS.has(m[2])) put(m.index, m.index + m[0].length - 1, 'info', '문장 호응', '‘~을/를’이 잇달아 나옵니다. 하나를 ‘의’나 다른 말로 바꿀지 확인하세요.', '', undefined, { s: m.index, e: m.index + m[1].length + 1, to: m[1] + '의', show: `${m[1]}의 ${m[0].slice(m[1].length + 2).trim()}` });
     const seen = new Map();
     for (const x of S) {
       const s = x.s, core = s.replace(/[.!?\s"'”’」』)\]]+$/, ''), key = core.replace(/\s/g, '');
-      if (key.length >= 12) { if (seen.has(key)) put(x.start, x.start + core.length, 'warn', '되풀이', '앞에 나온 문장과 똑같습니다.'); seen.set(key, 1); }
-      for (const [re, need, how] of PAIR) for (const m of s.matchAll(re)) { const i = m.index + m[0].indexOf(m[1]); if (!need.test(s.slice(i + m[1].length))) put(x.start + i, x.start + i + m[1].length, 'warn', '문장 호응', `‘${m[1]}’ 뒤에 어울리는 ${how}이 보이지 않습니다.`); }
+      if (key.length >= 12) { if (seen.has(key)) put(x.start, x.start + core.length, 'warn', '되풀이', '앞에 나온 문장과 똑같습니다.', '', undefined, { s: x.start, e: x.end ?? x.start + s.length, to: '', show: '되풀이된 이 문장을 지우기' }); seen.set(key, 1); }
+      for (const [re, need, how] of PAIR) for (const m of s.matchAll(re)) { const i = m.index + m[0].indexOf(m[1]); if (!need.test(s.slice(i + m[1].length))) put(x.start + i, x.start + i + m[1].length, 'warn', '문장 호응', `‘${m[1]}’ 뒤에 어울리는 ${how}이 보이지 않습니다.`, '', undefined, pairAlt(m[1], i, s, x, core)); }
       const t = /(?:^|\s)((?:장점|단점|강점|특징|꿈|목표|장래 ?희망|이유|까닭|계기)(?:은|는))\s/.exec(s);
-      if (t && !/[,;]/.test(core) && core.length < 90 && /(?:함|됨|김|침|줌|남|강함|뛰어남|높음|많음|좋음)$/.test(core) && !/(?:것|점|데|때문|위함|있음|없음|같음|다름|다양함|분명함|뚜렷함|확고함)[가-힣]{0,2}$/.test(core)) put(x.start + t.index + t[0].indexOf(t[1]), x.start + t.index + t[0].indexOf(t[1]) + t[1].length, 'info', '문장 호응', `‘${t[1]}’으로 시작한 문장은 보통 ‘~라는 점임, ~인 것임, ~임’으로 끝납니다. 앞뒤가 맞는지 확인하세요.`);
-      for (const m of s.matchAll(/(?:^|\s)(저는|제가|저의|내가|나의|저희)(?=\s)/g)) put(x.start + m.index + m[0].indexOf(m[1]), x.start + m.index + m[0].length, 'warn', '서술 시점', '학생이 스스로를 가리키는 말입니다. 교사가 관찰해 쓴 글로 바꿔야 하는지 확인하세요.');
-      const cut = /^(을|를|은|는|의|에|에서|으로|에게|하고|하며|하여|하는|했으며|하였으며|되어|되며) /.exec(s); if (exact && cut) put(x.start, x.start + cut[1].length, 'warn', '문장 호응', '문장 앞부분이 잘린 것처럼 보입니다. 붙여넣을 때 빠진 말이 있는지 확인하세요.');
-      const cnt = new Map(); for (const m of s.matchAll(/[가-힣]{2,}/g)) if (!/^(있는|하는|대한|위한|통해|위해|또한|그리고|것을|것이|학년|학기|시간|모든|여러|다른|함께|관한|대해|하고|하여)$/.test(m[0]) || /^(통해|위해)$/.test(m[0])) { const n = (cnt.get(m[0]) || 0) + 1; cnt.set(m[0], n); if (n === 3) put(x.start + m.index, x.start + m.index + m[0].length, 'info', '되풀이', `한 문장에 ‘${m[0]}’이(가) 세 번 이상 나옵니다. 다른 말로 바꾸거나 문장을 나눌지 확인하세요.`); }
-      if (exact) for (const m of s.matchAll(/[가-힣]{16,}/g)) put(x.start + m.index, x.start + m.index + m[0].length, 'info', '띄어쓰기', '띄어쓰기 없이 길게 이어진 말입니다.');
-      if (core.length > 200) put(x.start, x.start + Math.min(20, core.length), 'info', '긴 문장', `한 문장이 ${core.length}자입니다. 나누어 쓰면 뜻이 분명해집니다.`);
+      if (t && !/[,;]/.test(core) && core.length < 90 && /(?:함|됨|김|침|줌|남|강함|뛰어남|높음|많음|좋음)$/.test(core) && !/(?:것|점|데|때문|위함|있음|없음|같음|다름|다양함|분명함|뚜렷함|확고함)[가-힣]{0,2}$/.test(core)) put(x.start + t.index + t[0].indexOf(t[1]), x.start + t.index + t[0].indexOf(t[1]) + t[1].length, 'info', '문장 호응', `‘${t[1]}’으로 시작한 문장은 보통 ‘~라는 점임, ~인 것임, ~임’으로 끝납니다. 앞뒤가 맞는지 확인하세요.`, '', undefined, topicAlt(t[1], s, x, core));
+      for (const m of s.matchAll(/(?:^|\s)(저는|제가|저의|내가|나의|저희)(?=\s)/g)) put(x.start + m.index + m[0].indexOf(m[1]), x.start + m.index + m[0].length, 'warn', '서술 시점', '학생이 스스로를 가리키는 말입니다. 교사가 관찰해 쓴 글로 바꿔야 하는지 확인하세요.', '', undefined, meAlt(m[1], x.start + m.index + m[0].indexOf(m[1])));
+      const cut = /^(을|를|은|는|의|에|에서|으로|에게|하고|하며|하여|하는|했으며|하였으며|되어|되며) /.exec(s); if (exact && cut) put(x.start, x.start + cut[1].length, 'warn', '문장 호응', '문장 앞부분이 잘린 것처럼 보입니다. 붙여넣을 때 빠진 말이 있는지 확인하세요.', '', undefined, { s: x.start, e: x.start + cut[0].length, to: '', show: `앞에 빠진 말을 넣거나, ‘${cut[1]}’을(를) 지우고 “${s.slice(cut[0].length, cut[0].length + 20)}…”로 시작하기` });
+      const cnt = new Map(); for (const m of s.matchAll(/[가-힣]{2,}/g)) if (!/^(있는|하는|대한|위한|통해|위해|또한|그리고|것을|것이|학년|학기|시간|모든|여러|다른|함께|관한|대해|하고|하여)$/.test(m[0]) || /^(통해|위해)$/.test(m[0])) { const n = (cnt.get(m[0]) || 0) + 1; cnt.set(m[0], n); if (n === 3) put(x.start + m.index, x.start + m.index + m[0].length, 'info', '되풀이', `한 문장에 ‘${m[0]}’이(가) 세 번 이상 나옵니다. 다른 말로 바꾸거나 문장을 나눌지 확인하세요.`, '', undefined, `두 번째부터는 ${SYN[m[0]] || '빼거나 ‘이’, ‘그’처럼 받는 말'}(으)로 바꾸기`); }
+      if (exact) for (const m of s.matchAll(/[가-힣]{16,}/g)) put(x.start + m.index, x.start + m.index + m[0].length, 'info', '띄어쓰기', '띄어쓰기 없이 길게 이어진 말입니다.', '', undefined, longAlt(m[0], x.start + m.index));
+      if (core.length > 200) put(x.start, x.start + Math.min(20, core.length), 'info', '긴 문장', `한 문장이 ${core.length}자입니다. 나누어 쓰면 뜻이 분명해집니다.`, '', undefined, cutAlt(s, x));
     }
-    for (const [a, b] of OPP) { const i = T.search(new RegExp(a)), n = new RegExp((a === '불성실' ? '(?:^|[^불])' : '') + b).exec(T); if (i >= 0 && n && !TURN.test(T)) put(i, i + a.length, 'info', '앞뒤 내용', `같은 글에 ‘${n[0].trim()}’이라는 내용도 있어 서로 어긋나 보입니다.`); }
+    for (const [a, b] of OPP) { const i = T.search(new RegExp(a)), n = new RegExp((a === '불성실' ? '(?:^|[^불])' : '') + b).exec(T); if (i >= 0 && n && !TURN.test(T)) put(i, i + a.length, 'info', '앞뒤 내용', `같은 글에 ‘${n[0].trim()}’이라는 내용도 있어 서로 어긋나 보입니다.`, '', undefined, `둘 가운데 하나를 지우거나 ‘처음에는 ${a}이었으나 점차 달라짐.’처럼 변화를 함께 적기`); }
   }
-  return { check, NAMES: ['맞춤법', '조사 확인', '되풀이', '문장 호응', '서술 시점', '긴 문장', '앞뒤 내용'] };
+  return { check, noun, stem, toNoun, closed, splitAt, NAMES: ['맞춤법', '조사 확인', '되풀이', '문장 호응', '서술 시점', '긴 문장', '앞뒤 내용'] };
 })();
 if (typeof module !== 'undefined') module.exports = Context;

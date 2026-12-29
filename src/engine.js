@@ -273,15 +273,15 @@ const Engine = (() => {
   }
   function checkRecord(rec, ctx) {
     const { compiled, limits, fmt, allow, roster } = ctx, f = [], T = rec.text;
-    const add = (start, end, sev, name, msg, basis, fix) => f.push({ start, end, sev, name, msg, basis: basis || '', fix, q: T.slice(start, end) });
+    const add = (start, end, sev, name, msg, basis, fix, alt) => f.push({ start, end, sev, name, msg, basis: basis || '', fix, alt: typeof alt === 'string' ? alt : alt?.show, swap: alt && typeof alt !== 'string' ? [alt.s, alt.e, alt.to] : undefined, q: T.slice(start, end) });
     if (rec.att) {
       const n = k => rec.att.filter(k).reduce((s, x) => s + (+x.v || 0), 0), all = n(() => 1), etc = n(x => x.top === '결석' && x.sub === '기타'), gg = T.indexOf('개근');
-      if (gg >= 0 && all) add(gg, gg + 2, 'error', '출결 확인', '결석·지각·조퇴·결과가 있는데 ‘개근’으로 적혀 있습니다.');
-      if (etc && !T.trim()) add(0, 0, 'warn', '출결 확인', `기타결석 ${etc}일의 사유가 비어 있습니다.`);
-      else if (!T.trim()) for (const s of new Set(rec.att.map(x => x.sub))) { const d = n(x => x.top === '결석' && x.sub === s); if (d >= 5) add(0, 0, 'warn', '출결 확인', `${s} 결석이 ${d}일입니다. 5일 이상 이어서 결석했다면 사유를 적었는지 확인하세요.`); }
+      if (gg >= 0 && all) add(gg, gg + 2, 'error', '개근 확인', '결석·지각·조퇴·결과가 있는데 ‘개근’으로 적혀 있습니다.', '', undefined, '‘개근’을 지우고 사유 적기');
+      if (etc && !T.trim()) add(0, 0, 'warn', '결석 사유 확인', `기타결석 ${etc}일의 사유가 비어 있습니다.`);
+      else if (!T.trim()) for (const s of new Set(rec.att.map(x => x.sub))) { const d = n(x => x.top === '결석' && x.sub === s); if (d >= 5) add(0, 0, 'warn', '결석 사유 확인', `${s} 결석이 ${d}일입니다. 5일 이상 이어서 결석했다면 사유를 적었는지 확인하세요.`); }
     }
     if (!T.trim() && ['출결', '수상', '봉사'].includes(rec.area)) return f;
-    if (rec.hope) { const i = T.indexOf('\n'), l = i < 0 ? T : T.slice(0, i); if (/[:：]\s*$/.test(l)) add(0, 0, 'warn', '희망분야 미입력', '희망분야가 비어 있습니다. 정해지지 않았으면 ‘진로탐색 중임.’인지 확인하세요.'); if ((i < 0 || !T.slice(i).trim()) && fmt.empty) add(0, 0, 'info', '미입력', '진로활동 특기사항이 비어 있습니다. 입력 대상인지 확인하세요.'); }
+    if (rec.hope) { const i = T.indexOf('\n'), l = i < 0 ? T : T.slice(0, i); if (/[:：]\s*$/.test(l)) add(0, 0, 'warn', '희망분야 미입력', '희망분야가 비어 있습니다. 진로희망이 없으면 ‘현재 진로희망 없음’으로 적습니다.', '', undefined, '현재 진로희망 없음'); if ((i < 0 || !T.slice(i).trim()) && fmt.empty) add(0, 0, 'info', '미입력', '진로활동 특기사항이 비어 있습니다. 입력 대상인지 확인하세요.'); }
     if (!T.trim()) { if (fmt.empty) add(0, 0, 'info', '미입력', '내용이 비어 있습니다. 입력 대상인지 확인하세요.'); return f; }
     const allowed = []; for (const w of allow) { let i = -1; while ((i = T.indexOf(w, i + 1)) >= 0) allowed.push([i, i + w.length]); }
     const isAllowed = (a, b) => allowed.some(([x, y]) => x <= a && y >= b);
@@ -295,7 +295,7 @@ const Engine = (() => {
         const a = m.index, b = a + m[0].length;
         if (isAllowed(a, b)) continue;
         if (r.unless && T.slice(Math.max(0, a - r.unless.length), b + r.unless.length).includes(r.unless)) continue;
-        add(a, b, r.id.startsWith('sch') ? 'school' : r.sev, r.name, r.msg, r.basis, r.unless);
+        add(a, b, r.id.startsWith('sch') ? 'school' : r.sev, r.name, r.msg, r.basis, r.unless); if (!r.id.startsWith('sch') && !(r.id === 'mock' && r.sev !== 'error')) f.at(-1).rule = true; // 성적 표현은 고등학교 기준이라 다른 학교급에서는 올리지 않는다
       }
     }
     // 글자수: 원문 셀을 그대로 읽은 경우에만 계산
@@ -328,12 +328,12 @@ const Engine = (() => {
     if (fmt.ending) for (const x of sentences(T)) {
       // 끝에 붙은 괄호 표기 ‘(축구부: 방과후학교스포츠클럽)(34시간)’는 문장이 아니므로 떼고 본다
       let body = x.s, tag = ''; for (let m; (m = /[\s,.]*[(（][^()（）]*[)）][\s,.]*$/.exec(body)); body = body.slice(0, m.index)) tag = m[0] + tag;
-      const core = body.replace(/[.!?\s"'”’」』)\]]+$/, ''), club = /스포츠\s?클럽/.test(tag); if (core.length < 6 || (rec.hope && x.start === 0) || /스포츠\s?클럽(?:\s?\d+\s?시간)?$/.test(core) || (tag && core.split(/\s+/).length < 3 && !/[다요까죠]$/.test(core))) continue;
+      const core = body.replace(/[.!?\s"'”’」』)\]]+$/, ''), club = /스포츠\s?클럽/.test(tag); if (core.length < (/[다요까죠]$/.test(core) ? 4 : 6) || (rec.hope && x.start === 0) || /스포츠\s?클럽(?:\s?\d+\s?시간)?$/.test(core) || (tag && core.split(/\s+/).length < 3 && !/[다요까죠]$/.test(core))) continue;
       const e = core.at(-1), j = jong(e), pos = x.start + core.length;
-      if (/[다요까죠]$/.test(core)) add(Math.max(x.start, pos - 4), pos, 'warn', '문장 종결', '명사형 어미(~함, ~임, ~음)로 끝나지 않습니다.', '기재요령 서술형 항목 입력');
+      if (/[다요까죠]$/.test(core)) { const w = /[가-힣]+$/.exec(core)?.[0] || '', n = w && CTX.toNoun(w), a = n ? pos - w.length : Math.max(x.start, pos - 4); add(a, pos, 'warn', '문장 종결', '명사형 어미(~함, ~임, ~음)로 끝나지 않습니다.', '기재요령 서술형 항목 입력', n ? n + (pos === x.end ? '.' : '') : undefined, n ? undefined : '문장 끝을 ‘~함.’, ‘~임.’으로 고치기'); }
       else if (club) continue;
-      else if (j >= 0 && ![16, 10].includes(j) && rec.exact) add(Math.max(x.start, pos - 4), pos, 'info', '문장 종결', '명사형 어미로 끝나는지 확인하세요.', '기재요령 서술형 항목 입력');
-      else if (rec.exact && !/[.!?]["'”’」』)\]]*$/.test(x.s)) add(Math.max(x.start, pos - 2), pos, 'info', '마침표 없음', '문장 끝에 마침표가 없습니다.');
+      else if (j >= 0 && ![16, 10].includes(j) && rec.exact) { const w = /[가-힣]+$/.exec(core)?.[0]; add(Math.max(x.start, pos - 4), pos, 'info', '문장 종결', '명사형 어미로 끝나는지 확인하세요.', '기재요령 서술형 항목 입력', undefined, w && !/[소오가네지자라]$/.test(w) ? `${w}함. / ${w}임.` : '~함. / ~임.'); }
+      else if (rec.exact && !/[.!?]["'”’」』)\]]*$/.test(x.s)) add(Math.max(x.start, pos - 2), pos, 'info', '마침표 없음', '문장 끝에 마침표가 없습니다.', '', pos === x.end ? T.slice(Math.max(x.start, pos - 2), pos) + '.' : undefined);
     }
     if (fmt.spacing && rec.exact) {
       for (const m of T.matchAll(/ {2,}/g)) add(m.index, m.index + m[0].length, 'info', '띄어쓰기 중복', '공백이 두 칸 이상입니다.', '', ' ');
@@ -373,11 +373,12 @@ const Engine = (() => {
     // 학생 간 같은 문장
     if (cfg.format.duplicate) {
       const g = new Map();
-      for (const r of records) if (!['독서', '수상', '자격증', '학적', '봉사', '출결'].includes(r.area)) for (const x of sentences(r.text)) {
-        const k = x.s.replace(/[^가-힣0-9a-z]/gi, ''); if (k.length < 25) continue;
+      for (const r of records) if (!['독서', '수상', '자격증', '학적', '봉사', '출결'].includes(r.area)) for (const x of cfg.format.dupWhole ? [{ s: r.text.trim(), start: 0, end: r.text.length }] : sentences(r.text)) {
+        const s = x.s.replace(/[^가-힣0-9a-z]/gi, ''), k = r.area + '|' + s; if (s.length < 25) continue; // 같은 영역끼리만 견준다
         g.has(k) ? g.get(k).push([r, x]) : g.set(k, [[r, x]]);
       }
-      for (const v of g.values()) { const n = new Set(v.map(([r]) => person(r))).size; if (n > 1) v.forEach(([r, x]) => r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `${n}명에게 같은 문장이 있습니다.`, basis: '' })); }
+      const no = r => r.no ? `${r.cls ? `${r.hr || r.grade}-${r.cls} ` : ''}${r.no}번` : r.name ? '이름만 있는 학생' : r.where;
+      for (const v of g.values()) { const who = new Map(v.map(([r]) => [person(r), no(r)])), n = who.size; if (n > 1) v.forEach(([r, x]) => { const o = [...who].filter(([k]) => k !== person(r)).map(y => y[1]); r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `같은 영역에 똑같이 적힌 학생이 있습니다: ${o.slice(0, 8).join(', ')}${o.length > 8 ? ` 등 ${o.length}명` : ''}`, basis: '', alt: '이 학생에게서 실제로 관찰한 모습으로 바꾸어 쓰기' }); }); }
     }
     return records;
   }
