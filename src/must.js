@@ -119,7 +119,16 @@ const Must = (() => {
       const m = /(?:물품|현금|금품|성금|도서|헌 ?옷|의류|생필품|쌀|연탄)?\s?(?:기부|기증|모금액|성금)(?!\s?(?:캠페인|행사|물품 ?(?:정리|분류)|안내|센터|단체|문화))/.exec(r.text) || /(?:자율)?동아리\s?(?:활동|봉사)/.exec(r.text);
       if (m) at(r, m, 'error', '봉사 인정 제외', /동아리/.test(m[0]) ? '동아리활동(자율동아리 포함)으로 한 봉사는 실적으로 적을 수 없습니다.' : '물품이나 현금의 단순 기부는 봉사 실적으로 적을 수 없습니다.', undefined, '실적에서 빼거나, 실제로 몸으로 한 봉사 내용으로 고치기');
     }
+    for (const r of by('봉사')) for (const m of r.text.matchAll(/[~∼～]/g)) put(r, Math.max(0, r.text.lastIndexOf(' ', m.index) + 1), (r.text.indexOf(' ', m.index) + 1 || r.text.length + 1) - 1, 'warn', '물결표', '물결표(~)는 특수문자임.', undefined, '물결표를 빼고 풀어 쓰기');
     const one = d => (d.match(/\d{4}\.\s?\d{1,2}\.\s?\d{1,2}/g) || []).map(x => x.split('.').map(y => +y)), T0 = a => Date.UTC(a[0], a[1] - 1, a[2]) / 864e5;
+    // 학급 공통 봉사: 거의 모두가 한 봉사가 빠진 학생, 끝난 날이 다른 학생
+    for (const g of group(by('봉사').filter(r => r.no && r.text && one(day(r)).length), r => [r.file, r.grade, r.cls].join('|')).values()) {
+      const who = new Map(); for (const r of g) { const k = E.person(r); who.has(k) ? who.get(k).push(r) : who.set(k, [r]); } if (who.size < 10) continue;
+      const ev = new Map(), sp = new Map(), add = (M, k, r) => (M.get(k) || M.set(k, new Map()).get(k)).set(E.person(r), r); for (const r of g) { add(ev, day(r).replace(/\s/g, ''), r); const d = one(day(r)); if (d.length > 1) add(sp, d[0].join('.'), r); }
+      const key = r => one(day(r))[0].reduce((s, x) => s * 100 + x, 0), odd = new Set();
+      for (const m of sp.values()) { const n = new Map(); for (const r of m.values()) { const e = one(day(r))[1].join('.'); n.set(e, (n.get(e) || 0) + 1); } const [top, c] = [...n].sort((a, b) => b[1] - a[1])[0]; if (c >= 5 && c >= m.size * .7) for (const r of m.values()) if (n.get(one(day(r))[1].join('.')) === 1) { odd.add(E.person(r)); put(r, 0, 0, 'warn', '봉사 기간 확인', `끝난 날이 다른 학생(${top.split('.').map(x => x.padStart(2, '0')).join('.')}.)과 다름.`, undefined, '확인서와 견주어 보기'); } }
+      for (const [d, m] of ev) if (m.size >= who.size * .8 && m.size < who.size) for (const [k, rs] of who) { if (m.has(k) || (d.match(/\d{4}/g) || []).length > 1 && odd.has(k)) continue; const r0 = [...m.values()][0], at = rs.find(r => key(r) >= key(r0)) || rs.at(-1); put(at, 0, 0, 'warn', '학급 공통 봉사 확인', `학급 공통 봉사(${d})가 없음.`, undefined, '결석하지 않고 참여했으면 추가 입력'); }
+    }
     for (const g of group(by('봉사').filter(r => hour(r) > 0 && one(day(r)).length), r => E.person(r) + '|' + r.grade + '|' + one(day(r)).join('~')).values()) {
       const seen = new Map(); for (const r of g) { const k = r.text + '|' + place(r) + '|' + hour(r) + '|' + (r.raw['시간누계'] || ''); if (!seen.has(k)) seen.set(k, r); } // 같은 파일을 두 번 올린 경우
       const u = [...seen.values()], ds = one(day(u[0])), n = ds.length > 1 ? T0(ds[1]) - T0(ds[0]) + 1 : 1, sum = u.reduce((s, r) => s + hour(r), 0);

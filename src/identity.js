@@ -26,10 +26,11 @@ const Identity = (() => {
     const seen = new Map();
     for (const r of rs) {
       const p = r.person, nm = p.name.trim(), T = r.text;
-      if (!nm) put(r, 'error', '성명 확인', '성명이 비어 있습니다.');
+      const has = p.has || { name: true, sex: true, rrn: true }; // 성명이나 주민등록번호 칸이 없는 양식이면 그 칸은 보지 않는다
+      if (!has.name) { /* 칸 없음 */ } else if (!nm) put(r, 'error', '성명 확인', '성명이 비어 있습니다.');
       else { if (r.exact && /[가-힣]\s+[가-힣]/.test(nm)) put(r, 'error', '성명 확인', '성과 이름 사이를 띄지 않고 붙여 적습니다.'); if (/[^가-힣A-Za-z\s\-'’.,·()]/.test(nm)) put(r, 'warn', '성명 확인', '성명에 숫자나 기호가 섞여 있습니다. 주민등록표 등본(외국인은 여권 등)과 같은지 확인하세요.'); }
-      if (!p.sex) put(r, 'error', '성별 확인', '성별이 비어 있습니다.'); else if (!/^[남여]$/.test(p.sex)) put(r, 'error', '성별 확인', '성별은 ‘남’ 또는 ‘여’로 적습니다.');
-      if (!p.rrn) put(r, 'error', '주민등록번호 확인', '주민등록번호가 비어 있습니다. 없는 학생은 외국인등록번호나 국내거소신고번호를 적고, 그것도 없으면 생년월일-3000000(남), 생년월일-4000000(여)으로 적습니다.');
+      if (!has.sex) { /* 칸 없음 */ } else if (!p.sex) put(r, 'error', '성별 확인', '성별이 비어 있습니다.'); else if (!/^[남여]$/.test(p.sex)) put(r, 'error', '성별 확인', '성별은 ‘남’ 또는 ‘여’로 적습니다.');
+      if (!has.rrn) { /* 칸 없음 */ } else if (!p.rrn) put(r, 'error', '주민등록번호 확인', '주민등록번호가 비어 있습니다. 없는 학생은 외국인등록번호나 국내거소신고번호를 적고, 그것도 없으면 생년월일-3000000(남), 생년월일-4000000(여)으로 적습니다.');
       else {
         const z = p.z = parse(p.rrn);
         if (z.bad) put(r, 'error', '주민등록번호 확인', z.bad);
@@ -54,10 +55,11 @@ const Identity = (() => {
   function address(r, put) {
     const T = r.text; if (!T.trim()) return put(r, 'error', '주소 확인', '주소가 비어 있습니다.');
     if (r.exact) for (const m of T.matchAll(/[^\S\n]{2,}/g)) put(r, 'info', '띄어쓰기 중복', '공백이 두 칸 이상입니다.', m.index, m.index + m[0].length, { fix: ' ', basis: '' });
-    let at = 0; const was = new Set();
+    let at = 0; const was = new Map();
     for (const raw of r.exact ? T.split('\n') : [T]) {
       const s = at + raw.length - raw.trimStart().length, L = raw.trim(), end = s + L.length; at += raw.length + 1; if (!L) continue; const say = (msg, x) => put(r, 'warn', '주소 확인', msg, s, end, x);
-      const key = L.replace(/\s/g, ''); if (was.has(key)) { put(r, 'error', '주소 중복', '같은 주소가 두 번 적혀 있습니다.', s, end); continue; } was.add(key);
+      const key = L.replace(/[\s,()·.\-]/g, ''), old = was.get(key); if (old) { const same = old === L; put(r, same ? 'error' : 'warn', '주소 중복', same ? '같은 주소가 두 번 적혀 있습니다.' : '같은 주소가 띄어쓰기나 쉼표만 다르게 두 번 있음.', s, end, { alt: '주소 변동이 아니면 한 건만 남길지 등본과 견주어 보기' }); continue; } was.set(key, L);
+      const gap = /(?:로|길)\s*\d+(?:-\d+)?(\s+)(?=(?:제?\d+|[가-하A-Za-z])\s*(?:동|호|층))/.exec(L); if (gap) put(r, 'warn', '주소 확인', '건물 번호와 동·호수 사이에 쉼표가 없음.', s + gap.index, s + gap.index + gap[0].length, { alt: '등본의 표기와 견주어 보기' });
       const head = L.replace(/^[\d.\-\s()]*(?=[가-힣])/, ''), ab = new RegExp(`^(${Object.keys(SHORT).join('|')})(?:시|광역시|특별시|도)?(?=\\s)`).exec(head);
       if (!new RegExp(`^(?:${SIDO})`).test(head)) { if (ab) { const a = s + L.indexOf(head); put(r, 'warn', '주소 확인', '시·도 이름을 줄여 적었습니다. 등본과 같게 적습니다.', a, a + ab[0].length, { alt: SHORT[ab[1]], fix: SHORT[ab[1]], ask: true }); } else say('시·도 이름으로 시작하지 않습니다. 등본의 주소와 같은지 확인하세요.'); }
       const out = L.replace(/\([^)]*\)?/g, ' '), road = /[가-힣A-Za-z\d·.]+(?:로|길)\s*(?:지하\s*)?\d+/.test(out), lot = /[가-힣\d]+(?:동|리|가)\s+(?:산\s*)?\d+(?:-\d+)?(?:번지)?(?!\d|\s*[동호층])/.test(out);

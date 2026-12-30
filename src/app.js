@@ -419,10 +419,11 @@ $('rep').onclick = () => {
       const mk = made.get(r), ps = mk ? [mk[1]] : r.parts, fs = r.findings.filter(f => !r.done.has(fk(f))), fixed = now.get(r) !== r.orig, home = ps[!mk && r.hope && ps.length > 1 ? 1 : 0];
       const part = f => ps.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || home;
       const notes = fs.map(f => { const fix = fixOf(f); return Note.line(f, { kind: kindOf(f), fix: fix && !(fix === f.q) ? fix.trim() : '', near: f.end > f.start && !f.q.trim() ? r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' ').trim() : '', banned: banned.has(f.name), noun: Context.toNoun, hide: hideNames }); });
+      // 다른 학생과 같은 문장이 여럿이면 한 줄로 묶는다
+      const dup = fs.map((f, i) => f.name === '학생 간 같은 문장' ? i : -1).filter(i => i >= 0); if (dup.length > 1) { const z = Note.many(dup.map(i => fs[i]), kindOf(fs[dup[0]]), hideNames); dup.forEach(i => notes[i] = z); }
       if (fixed) notes.push(`[앱에서 고친 글] ${hideNames(now.get(r))}`);
-      const isbn = r.area === '독서' ? (r.books || []).map(b => { const c = cache.get(bkey(b)); return `${b.title} : ${c && ['ok', 'manual'].includes(c.status) ? c.best?.isbn || c.isbn || '확인' : c && c.status !== 'wait' ? ST[c.status][0] : '검색 전'}`; }).join('\n') : undefined;
       const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kindOf(f) === 3 ? 'gap' : 'word']); // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
-      for (const p of ps) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = mk ? mk[0] : p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.person ? '' : r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => Math.min(2, kindOf(f)))) % 9, marks, note: [...new Set([...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
+      for (const p of ps) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = mk ? mk[0] : p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.person ? '' : r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => Math.min(2, kindOf(f)))) % 9, marks, note: [...new Set([...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])])].join('\n') }); }
     }
     const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => { s = hideId(s); return !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : one.has(E.squash(s)) ? E.maskName(E.squash(s)) : hideNames(s); };
     saveXlsx(Report.build([...items.values()], [], hide, fflate), dated('saenggibu_check'));

@@ -22,9 +22,9 @@ const Report = (() => {
   }
   const width = s => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x2e7f ? 2 : 1), 0), lines = (s, w) => String(s).split('\n').reduce((n, p) => n + Math.max(1, Math.ceil(width(p) / w)), 0);
   const page = (cols, rows, merges, extra, tail, brk = []) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${extra || ''}<cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>${tail || ''}${merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${brk.length ? `<rowBreaks count="${brk.length}" manualBreakCount="${brk.length}">${brk.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : ''}</worksheet>`;
-  /** t: {rows, geo:{merges, widths, heights}}, heads: 머리글 줄, items: [{parts, kind, marks:[[s,e,k]], note, isbn}] */
+  /** t: {rows, geo:{merges, widths, heights}}, heads: 머리글 줄, items: [{parts, kind, marks:[[s,e,k]], note}] */
   function drawSheet(t, heads, items, hide) {
-    const R = t.rows, M = t.geo.merges, W = Math.max(...R.map(r => { let n = r.length; while (n && !String(r[n - 1] ?? '').trim()) n--; return n; }), ...M.map(m => m.e.c + 1)), nc = W + 1, book = items.some(x => x.isbn !== undefined);
+    const R = t.rows, M = t.geo.merges, W = Math.max(...R.map(r => { let n = r.length; while (n && !String(r[n - 1] ?? '').trim()) n--; return n; }), ...M.map(m => m.e.c + 1)), nc = W + 1;
     const owner = new Map(); for (const m of M) for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++) owner.set(r + ',' + c, m);
     const hs = new Set(heads), first = Math.min(...heads), inT = new Set(); let on = false, last = -1;
     R.forEach((r, i) => { const f = r.map(x => String(x ?? '').trim()), any = f.some(Boolean); if (hs.has(i)) on = true; else if (on && ((f.includes('/') && f.filter(Boolean).length <= 5) || (!any && !M.some(m => m.s.r <= i && m.e.r >= i)))) on = false; if (on) { inT.add(i); last = i; } });
@@ -32,7 +32,7 @@ const Report = (() => {
     const ti = R.findIndex((r, i) => i < first && r.some(x => /학교생활기록부/.test(x))), mark = new Map(), note = new Map();
     for (const x of items) {
       x.parts.forEach(p => { const k = p.r + ',' + p.c, o = mark.get(k) || { lv: 0, marks: [] }; if (x.kind && (!o.lv || x.kind < o.lv)) o.lv = x.kind; for (const [s, e, kd] of x.marks) { const a = Math.max(s, p.at), b = Math.min(e, p.at + p.len); if (b > a) o.marks.push([p.cs + a - p.at, p.cs + b - p.at, kd]); } mark.set(k, o); });
-      const p0 = x.parts[0]; const n = note.get(p0.r) || { lv: 0, text: [], isbn: [] }; if (x.kind && (!n.lv || x.kind < n.lv)) n.lv = x.kind; if (x.note) n.text.push(x.note); if (x.isbn) n.isbn.push(x.isbn); note.set(p0.r, n);
+      const p0 = x.parts[0]; const n = note.get(p0.r) || { lv: 0, text: [] }; if (x.kind && (!n.lv || x.kind < n.lv)) n.lv = x.kind; if (x.note) n.text.push(x.note); note.set(p0.r, n);
     }
     const fillOf = lv => lv === 1 ? 1 : lv === 2 ? 2 : 0, bodyCols = new Set(items.flatMap(x => x.parts.map(p => p.c))), merges = M.map(m => at(m.s.r, m.s.c) + ':' + at(m.e.r, m.e.c)), rows = [];
     for (let i = 0; i <= Math.max(last, R.length - 1); i++) {
@@ -43,13 +43,12 @@ const Report = (() => {
         if (s || (v ?? '') !== '') cs.push(cell(at(i, c), s, hide(String(v ?? '').replace(/\r\n?/g, '\n')), k && !(m && (m.s.r !== i || m.s.c !== c)) ? k.marks : null));
       }
       const L = v => cs.push(cell(at(i, nc), v[1], v[0]));
-      if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); if (book) cs.push(cell(at(i, nc + 1), ST.head, 'ISBN 확인')); }
-      else if (hs.has(i) || inT.has(i)) { const s = hs.has(i) ? ST.head : ST.note[fillOf(n?.lv)]; L([n ? n.text.join('\n') : '', s]); if (book) cs.push(cell(at(i, nc + 1), hs.has(i) ? ST.head : ST.note[0], n ? n.isbn.join('\n') : '')); }
-      const h0 = t.geo.heights[i], need = n ? Math.min(409, Math.max(lines(n.text.join('\n'), 74) * 12.5 + 6, n.isbn.length ? lines(n.isbn.join('\n'), 48) * 12.5 + 6 : 0)) : 0, h = Math.max(h0 || 0, need);
+      if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); }
+      else if (!hs.has(i) && inT.has(i)) { const s = hs.has(i) ? ST.head : ST.note[fillOf(n?.lv)]; L([n ? n.text.join('\n') : '', s]); }
+      const h0 = t.geo.heights[i], need = n ? Math.min(409, lines(n.text.join('\n'), 76) * 12.5 + 6) : 0, h = Math.max(h0 || 0, need);
       if (cs.length || h) rows.push(`<row r="${i + 1}"${h ? ` ht="${h.toFixed(2)}" customHeight="1"` : ''}>${cs.join('')}</row>`);
     }
-    for (const i of heads) if (hs.has(i + 1) && !hs.has(i - 1)) { merges.push(`${at(i, nc)}:${at(i + 1, nc)}`); if (book) merges.push(`${at(i, nc + 1)}:${at(i + 1, nc + 1)}`); }
-    const cols = Array.from({ length: W }, (_, i) => t.geo.widths[i] || 9); cols.push(2, 70); if (book) cols.push(46);
+    const cols = Array.from({ length: W }, (_, i) => t.geo.widths[i] || 9); cols.push(2, 72);
     // 쪽 번호 줄 다음에서 쪽을 나눈다(나이스와 같게)
     const foot = R.flatMap((r, i) => r.includes('/') && i < last ? [Math.max(i, ...M.filter(m => m.s.r === i).map(m => m.e.r)) + 1] : []);
     return page(cols, rows, merges, '', '', foot);
