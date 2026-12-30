@@ -17,7 +17,7 @@ const Must = (() => {
     ['창체활동', '(동아리-창체동아리)이수시간 확인(결시생), 모든 학생을 대상으로 특기사항 입력', [...ALLIN, '이수시간 확인'], ['동아리']],
     ['창체활동', '(동아리-자율동아리)자율동아리명만 학년당 1개 기재, 이수시간·특기사항 입력 금지, 학기 중 구성된 경우 기재 불가', ['자율동아리 기재'], ['동아리']],
     ['창체활동', '(동아리-학교스포츠클럽)이수시간 확인(결시생), 모든 학생을 대상으로 특기사항 입력', ['스포츠클럽 기재'], ['동아리']],
-    ['창체활동', '(동아리-방과후학교스포츠클럽)클럽명과 이수시간만 입력(담임교사→스포츠클럽정보가져오기)', ['방과후 스포츠클럽 기재'], ['동아리']],
+    ['창체활동', '(동아리-방과후학교스포츠클럽)클럽명과 이수시간만 입력(담임교사→스포츠클럽정보가져오기)', ['방과후 스포츠클럽 기재'], ['동아리'], '이수시간은 적지 않아도 걸리지 않습니다'],
     ['창체활동', '(진로)이수시간 확인(결시생), 모든 학생을 대상으로 특기사항 입력', [...ALLIN, '이수시간 확인'], ['진로']],
     ['창체활동', '(진로)희망분야: 모든 학생 기록, 진로희망 없는 경우 ‘현재 진로희망 없음’ 입력', ['희망분야 미입력'], ['진로']],
     ['창체활동', '(봉사)활동내용 중 특수문자(●♡ 등) 삭제(특히 ‘나눔포털’ 전송자료 확인)', ['특수문자'], ['봉사']],
@@ -95,10 +95,13 @@ const Must = (() => {
       const T = r.text, auto = [...T.matchAll(/[(（][^()（）]*자율\s?동아리[^()（）]*[)）]/g)];
       if (auto.length > 1) at(r, auto[1], 'error', '자율동아리 기재', '자율동아리는 학년당 1개만 적습니다.', undefined, '하나만 남기고 지우기');
       for (const m of auto) { const t = /^\s*[(（]\s*\d+\s*시간\s*[)）]/.exec(T.slice(m.index + m[0].length)); if (t || /\d+\s*시간/.test(m[0])) put(r, m.index, m.index + m[0].length + (t ? t[0].length : 0), 'error', '자율동아리 기재', '자율동아리는 동아리명만 적고 이수시간은 적지 않습니다.', t ? m[0] : undefined); }
+      if (r.exact) for (const m of auto) { // 소개는 동아리명과 공백을 포함해 30자까지
+        const s = m.index + m[0].length, say = T.slice(s).split(/\n|[(（]/)[0].trimEnd(), intro = say.trim(), name = m[0].replace(/[()（）]/g, '').replace(/[:：,]?\s*자율\s?동아리\s*$/, '').trim(), n = [...(name && intro ? name + ' ' + intro : '')].length;
+        if (n > 30) put(r, s + say.length - say.trimStart().length, s + say.length, 'warn', '자율동아리 소개 길이', `동아리명과 소개를 합쳐 공백 포함 ${n}자입니다. 30자 이내로 적습니다(중학교 기재요령 79쪽).`, undefined, '소개를 짧게 줄이기'); }
       for (const m of T.matchAll(/[(（][^()（）]*?(방과\s?후\s?학교\s?)?스포츠\s?클럽[^()（）]*[)）]/g)) {
         const rest = T.slice(m.index + m[0].length), h = /^\s*[(（]\s*\d+\s*시간\s*[)）]/.exec(rest), time = h || /\d+\s*시간/.test(m[0]), body = rest.slice(h ? h[0].length : 0).split(/\n|[(（][^()（）]*(?:클럽|동아리|반|부)[^()（）]*[)）]/)[0].replace(/^[\s,.]+/, ''), e = m.index + m[0].length + (h ? h[0].length : 0), name = m[1] ? '방과후 스포츠클럽 기재' : '스포츠클럽 기재';
-        if (!time) put(r, m.index, e, 'error', name, '이수시간이 없습니다.', undefined, `${m[0]}(○○시간)`);
-        if (m[1] && /[가-힣]{2}/.test(body)) { const s = T.indexOf(body, e); put(r, s, s + body.trimEnd().length, 'error', name, '방과후학교스포츠클럽은 클럽명과 이수시간만 적습니다.', undefined, '이 특기사항을 지우기'); }
+        if (!time && !m[1]) put(r, m.index, e, 'error', name, '이수시간이 없습니다.', undefined, `${m[0]}(○○시간)`);
+        if (m[1] && /[가-힣]{2}/.test(body)) { const s = T.indexOf(body, e); put(r, s, s + body.trimEnd().length, 'error', name, '방과후학교스포츠클럽은 클럽명만 적고 특기사항은 적지 않습니다.', undefined, '이 특기사항을 지우기'); }
         if (!m[1] && !/[가-힣]{2}/.test(body) && !/[가-힣]{2}[함임음됨]\.?\s*$/.test(T.slice(0, m.index))) put(r, m.index, e, 'error', name, '학교스포츠클럽은 모든 학생에게 특기사항을 적습니다. 특기사항이 비어 있습니다.');
       }
     }

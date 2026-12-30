@@ -337,6 +337,7 @@ const Engine = (() => {
       const e = core.at(-1), j = jong(e), pos = x.start + core.length;
       if (/[다요까죠]$/.test(core)) { const w = /[가-힣]+$/.exec(core)?.[0] || '', n = w && CTX.toNoun(w), a = n ? pos - w.length : Math.max(x.start, pos - 4); add(a, pos, 'warn', '문장 종결', '명사형 어미(~함, ~임, ~음)로 끝나지 않습니다.', '기재요령 서술형 항목 입력', n ? n + (pos === x.end ? '.' : '') : undefined, n ? undefined : '문장 끝을 ‘~함.’, ‘~임.’으로 고치기'); }
       else if (club) continue;
+      else if (rec.area === '동아리' && (/동아리$/.test(core) || /[(（][^()（）]*자율\s?동아리\s*[)）][^.!?()（）]*$/.test(core))) continue; // 자율동아리 소개 ‘(위드유: 자율동아리) 소외 계층을 위한 봉사동아리’는 문장이 아니다(중학교 기재요령 79쪽)
       else if (j >= 0 && ![16, 10].includes(j) && rec.exact) { const w = /[가-힣]+$/.exec(core)?.[0]; add(Math.max(x.start, pos - 4), pos, 'info', '문장 종결', '명사형 어미로 끝나는지 확인하세요.', '기재요령 서술형 항목 입력', undefined, w && !/[소오가네지자라]$/.test(w) ? `${w}함. / ${w}임.` : '~함. / ~임.'); }
       else if (rec.exact && !/[.!?]["'”’」』)\]]*$/.test(x.s)) add(Math.max(x.start, pos - 2), pos, 'info', '마침표 없음', '문장 끝에 마침표가 없습니다.', '', pos === x.end ? T.slice(Math.max(x.start, pos - 2), pos) + '.' : undefined);
     }
