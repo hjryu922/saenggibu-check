@@ -44,6 +44,7 @@ const Engine = (() => {
       else if (a && !/명$|부서/.test(t)) texts.push({ i, area: a });
       else if (/^(수상명|자격증명|명칭)/.test(t)) texts.push({ i, area: a });
     });
+    const q = row.map(squash), ad = q.indexOf('주소'); if (!texts.length && ad >= 0 && q.includes('주민등록번호') && 'name' in ids) texts.push({ i: ad, area: '학적', info: { sex: q.indexOf('성별'), rrn: q.indexOf('주민등록번호') } }); // 인적사항 양식
     return Object.keys(ids).length >= 1 && texts.length ? { ids, texts } : null;
   }
   /** rows: 문자열 2차원 배열. hint: 시트명·파일명 */
@@ -96,6 +97,7 @@ const Engine = (() => {
       if (newStudent) { cur = { grade: cur.grade, cls: cur.cls, term: cur.term, subject: cur.subject, year: cur.year }; last = {}; }
       for (const k of CARRY) if (id[k]) cur[k] = id[k];
       if (id.name) cur.name = squash(id.name);
+      if (map.texts[0].info && !squash(id.name) && !row[map.texts[0].i] && !row[map.texts[0].info.rrn] && !row[map.texts[0].info.sex]) { out.blank = true; return; } // 번호만 있는 빈 줄
       map.texts.forEach(t => {
         let v = row[t.i] || '', hope = false, col = t.i, src = String(raw[t.i] ?? '').replace(/\r\n?/g, '\n');
         // 진로활동의 '희망분야' 칸: 이름표 오른쪽에 값이 있다
@@ -118,6 +120,7 @@ const Engine = (() => {
         const rec = { grade: cur.grade || ctx.grade || '', cls: cur.cls || ctx.cls || '', no: cur.no || '', name: cur.name || '', term: cur.term || '',
           subject: ['세특', '독서'].includes(area) ? cur.subject || '' : '', area, text: v, where: `${r + 1}행`, exact: true, tail: /\s*$/.exec(String(raw[t.i] ?? '').replace(/\r\n?/g, '\n'))[0], col: t.i, year: cur.year || '', hope,
           parts: [hope && col !== t.i ? { r, c: col, at: 6, cs: 0, len: Math.max(0, v.length - 6) } : { r, c: t.i, at: 0, cs: src.length - src.trimStart().length, len: hope && col === t.i && squash(src) === '희망분야' ? 0 : v.length }] };
+        if (t.info) rec.person = { name: String(raw[map.ids.name] ?? ''), sex: squash(row[t.info.sex]), rrn: squash(row[t.info.rrn]), rrnRaw: String(raw[t.info.rrn] ?? '').trim() };
         if (!v && !rec.no && !rec.name) return;
         if (['출결', '수상', '봉사', '자율·자치', '동아리', '진로'].includes(area)) { rec.raw = {}; cols.forEach((c, i) => { if (c && row[i] && !ID_COL[c] && i !== t.i) rec.raw[c] = row[i]; }); if (att) rec.att = att.map(a => ({ top: a.top, sub: a.sub, v: row[a.i] })); }
         // 과년도 자료: 기록의 학년과 지금 학급의 학년이 다르다
@@ -358,7 +361,7 @@ const Engine = (() => {
   function checkAll(records, cfg) {
     const roster = [...new Set(records.map(r => r.name).filter(n => n && n.length >= 3))];
     const ctx = { compiled: compile(cfg.rules, cfg.school), limits: cfg.limits, fmt: cfg.format, allow: (cfg.school.allow || []).filter(Boolean), roster };
-    for (const r of records) r.findings = checkRecord(r, ctx);
+    for (const r of records) { r.findings = checkRecord(r, ctx); if (r.person) r.findings = []; } // 인적사항은 identity.js에서 따로 본다
     // 공통과목1·2 합산
     if (cfg.format.commonSum && cfg.level === '고등학교' && cfg.limits['세특']) {
       const g = new Map();

@@ -173,12 +173,12 @@ async function load(file) {
   try {
     const o = await readAny(file); f.tables = o.tables; f.lines = o.lines; f.ocr = o.ocr; f.low = o.low || []; f.poor = o.ocr && confOf(o) < 80;
     if (o.ocr) f.note = ocrNote(o) + ' 글자수·띄어쓰기는 점검하지 않습니다.'; else if (o.ext === 'pdf') f.note = 'PDF는 줄바꿈 자리의 띄어쓰기를 알 수 없어 글자수·띄어쓰기를 점검하지 않습니다. 정확한 점검은 나이스 엑셀을 쓰세요.' + (o.stray ? ` ${[...o.stray].join(', ')}쪽에는 표 밖에 있어 점검하지 못한 글이 있습니다.` : '') + (o.lay ? ' 표의 선이 온전하지 않아 글자의 자리로 학생을 나누었습니다. 번호와 글이 맞는지 한 번 보세요.' : ''); f.pdf = o.ext === 'pdf';
-    build(f); if (f.pdf && f.records.length && (o.openL && o.openR || f.records.every(r => r.area === '기타'))) { f.records = []; f.map = false; f.tables = []; f.err = 'PDF에서 학생별 칸을 나누지 못했습니다. 표가 종이 폭을 넘어 잘렸거나 표의 선이 없는 PDF일 수 있습니다. 나이스에서 엑셀로 내려받아 올리면 가장 정확합니다. 엑셀을 PDF로 바꾸었다면 원래 엑셀을 그대로 올려 주세요.'; } if (!f.records.length && !f.map && !f.err) f.err = '점검할 기록을 찾지 못했습니다.';
+    build(f); if (f.pdf && f.records.length && (o.openL && o.openR || f.records.every(r => r.area === '기타'))) { f.records = []; f.map = false; f.tables = []; f.err = 'PDF에서 학생별 칸을 나누지 못했습니다. 표가 종이 폭을 넘어 잘렸거나 표의 선이 없는 PDF일 수 있습니다. 나이스에서 엑셀로 내려받아 올리면 가장 정확합니다. 엑셀을 PDF로 바꾸었다면 원래 엑셀을 그대로 올려 주세요.'; } if (f.blank && !f.records.length) f.map = false; if (!f.records.length && !f.map && !f.err) f.err = f.blank ? '인적사항 양식을 알아보았지만 학생 자료가 비어 있습니다. 나이스에서 학생 자료가 채워진 파일을 내려받아 올려 주세요.' : '점검할 기록을 찾지 못했습니다.'; if (f.records.some(r => r.person)) f.note = [f.note, '인적사항의 주민등록번호 뒷자리는 화면과 내려받는 파일에서 항상 가립니다.'].filter(Boolean).join(' ');
   } catch (e) { f.err = errMsg(e); }
   files.push(f);
 }
 function build(f) {
-  let st = null; f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`, st); st = rs.state; t.heads = rs.heads; return rs.map(r => Object.assign(r, { tb: t, where: `${t.name} ${r.where}` })); });
+  let st = null; f.records = f.tables.flatMap(t => { const rs = E.tableToRecords(t.rows, `${f.name} ${t.name}`, st); st = rs.state; if (rs.blank) f.blank = true; t.heads = rs.heads; return rs.map(r => Object.assign(r, { tb: t, where: `${t.name} ${r.where}` })); });
   for (const r of f.records) { for (const p of r.parts || []) p.tb = f.tables.find(t => t.rows === p.src) || r.tb; if (r.tb.pages) { r.pdf = true; r.exact = false; r.where = [...new Set(r.parts.map(p => r.tb.pages[p.r]))].map(n => n + '쪽').join('·'); } }
   for (const r of f.records) r.crops = (r.parts || []).flatMap(p => (p.src || r.tb?.rows)?.crops?.[p.r + ',' + p.c] || []);
   if (!f.records.length && f.lines?.length) f.records = E.linesToRecords(f.lines).records;
@@ -186,7 +186,7 @@ function build(f) {
 }
 function finish(f) { if (f.ocr) for (const r of f.records) { r.exact = false; r.ocr = true; { const q = E.squash(r.text).replace(/[“”"*‘’'`]/g, ''); r.low = f.poor || f.low.some(x => q.includes(x.replace(/[“”"*‘’'`]/g, ''))); } r.text = r.text.replace(/\)\s*\n/g, ')\u0000').replace(/\n/g, ' ').replace(/\u0000/g, '\n'); } f.records.forEach(r => { r.id = ++seq; r.file = f.name; r.orig = r.text; r.done = new Set(); if (f.area) r.area = f.area; }); f.map = !f.records.length && f.tables.length > 0; }
 const all = () => files.flatMap(f => f.records);
-function recheck() { E.checkAll(all(), cfg); Must.extra(all(), E, cfg.format); if (cfg.format.must) Must.mark(all()); for (const r of all()) { r.findings.push(...Checklist.check(r, cfg.school.checklist)); if (r.low) r.findings.push({ start: 0, end: 0, q: '', sev: 'warn', name: '글자 인식 불확실', msg: '그림이 흐리거나 글자가 작아 제대로 읽지 못했을 수 있습니다. 이 기록은 걸린 것이 없어도 원본을 직접 확인해 주세요.', basis: '' }); r.findings.sort((a, b) => a.start - b.start); } }
+function recheck() { E.checkAll(all(), cfg); Must.extra(all(), E, cfg.format); if (cfg.format.must) Must.mark(all()); Identity.check(all()); for (const r of all()) { r.findings.push(...Checklist.check(r, cfg.school.checklist)); if (r.low) r.findings.push({ start: 0, end: 0, q: '', sev: 'warn', name: '글자 인식 불확실', msg: '그림이 흐리거나 글자가 작아 제대로 읽지 못했을 수 있습니다. 이 기록은 걸린 것이 없어도 원본을 직접 확인해 주세요.', basis: '' }); r.findings.sort((a, b) => a.start - b.start); } }
 
 async function take(list) {
   $('sum').textContent = ''; toast('파일을 읽고 있습니다…'); await new Promise(r => setTimeout(r, 30));
@@ -263,6 +263,8 @@ const past = r => r.hr && r.grade && r.hr !== r.grade ? `${r.grade}학년` : '',
 const label = r => { const n = $('mask').checked ? E.maskName(r.name) : r.name; return [r.grade && r.cls ? `${r.hr || r.grade}-${r.cls}` : '', r.no && `${r.no}번`, n].filter(Boolean).join(' ') || r.where; };
 const ckHit = (it, r, f) => it.must ? !!f.must?.includes(it.id) : Checklist.hits(it, r, f);
 const visF = r => r.findings.filter(f => on.has(f.sev) && (!ckFilter || ckHit(ckFilter, r, f)) && (!$('fname').value || f.name === $('fname').value));
+/** 인적사항의 주민등록번호 뒷자리는 ‘성명 가리기’와 상관없이 늘 가린다 */
+const hideId = s => Identity.mask(s, all().map(r => r.person?.rrnRaw).filter(Boolean));
 const hideNames = s => { if (!$('mask').checked) return s; for (const n of new Set(all().map(r => r.name))) if (n && n.length > 2) s = s.replaceAll(n, E.maskName(n)); return s; };
 function paint(r, fs) {
   const T = r.text, cut = new Set([0, T.length]), xs = fs.filter(f => f.end > f.start); xs.forEach(f => { cut.add(f.start); cut.add(f.end); });
@@ -281,8 +283,8 @@ const altOf = f => f.alt || (f.fix?.trim() && f.fix !== f.q ? f.fix.trim() : '')
 const altHtml = (f, k) => altOf(f) ? `<div class="alt"><b>대안</b> ${!f.alt && f.q.trim() && f.q.length < 30 ? `${hideNames(h(f.q.trim()))} → ` : ''}${hideNames(h(altOf(f)))}${f.swap || f.fix ? ` <button class="noprint" data-a="alt" data-fk="${h(k)}" data-st="${f.start}">이렇게 바꾸기</button>` : ''}</div>` : '';
 function recHtml(r) {
   const fs = visF(r), lim = cfg.limits[E.limKey(r)] * 3, over = r.exact && lim && r.bytes > lim, fixable = r.findings.some(f => f.fix !== undefined && !f.ask);
-  return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${when(r) ? ' · ' + h(when(r)) : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
-  <div class="bd"><div class="tx">${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}${r.crops?.length ? `<div class="crop"><div class="sub">원본 그림(위 글과 견주어 보고, 다르면 ‘고쳐 쓰기’로 고치세요)</div>${r.crops.map(x => `<img alt="원본 그림의 이 칸" src="${x}">`).join('')}</div>` : ''}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label>${f.need ? '<span class="tag need">필수</span> ' : ''}<span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${hideNames(h(f.msg))}</div>${altHtml(f, fk(f))}${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}${starLink(f)}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
+  return `<article class="rec ${r.findings.length ? '' : 'ok'}" data-r="${r.id}"><div class="hd"><b>${h(label(r))}</b><span>${h(E.AREA_NAME[r.area])}${r.subject ? ' · ' + h(r.subject) : ''}${when(r) ? ' · ' + h(when(r)) : ''}</span><span class="sub">${h(r.where)}</span>${r.exact && r.text && !r.person ? `<span class="cnt ${over ? 'over' : ''}">${r.bytes.toLocaleString()}${lim ? ' / ' + lim.toLocaleString() : ''} Byte</span>` : ''}</div>
+  <div class="bd"><div class="tx">${r.person ? `<div class="sub">${h(Identity.line(r.person))}</div>` : ''}${r.text ? paint(r, fs) : '<span class="sub">(비어 있음)</span>'}${r.crops?.length ? `<div class="crop"><div class="sub">원본 그림(위 글과 견주어 보고, 다르면 ‘고쳐 쓰기’로 고치세요)</div>${r.crops.map(x => `<img alt="원본 그림의 이 칸" src="${x}">`).join('')}</div>` : ''}</div><ul class="nt">${fs.length ? fs.map(f => `<li class="${f.sev} ${r.done.has(fk(f)) ? 'done' : ''}"><label><input type="checkbox" data-done="${h(fk(f))}" ${r.done.has(fk(f)) ? 'checked' : ''}> 확인함</label>${f.need ? '<span class="tag need">필수</span> ' : ''}<span class="tag">${h(f.name)}</span> ${f.q ? `<q>${hideNames(h(f.q.length > 60 ? f.q.slice(0, 60) + '…' : f.q))}</q>` : ''}<div>${hideNames(h(f.msg))}</div>${altHtml(f, fk(f))}${sugHtml(f.sug, f.start)}${f.basis ? `<small>${h(f.basis)}</small>` : ''}${starLink(f)}</li>`).join('') : `<li class="st-ok">${r.ocr ? '읽은 글에서 걸린 것 없음 (원본과 견주어 보세요)' : '이상 없음'}</li>`}</ul></div>
   <div class="ft row noprint">${r.edit ? '' : `<button data-a="edit">고쳐 쓰기</button>`}${fixable ? '<button data-a="fix">맞춤법·띄어쓰기 자동 정리</button>' : ''}${r.text !== r.orig ? '<button class="pri" data-a="copy">고친 글 복사</button><button data-a="undo">원래대로</button>' : ''}${r.edit ? `<textarea data-a="ta" aria-label="고쳐 쓰기">${h(r.text)}</textarea><button class="pri" data-a="apply">다시 점검</button><button data-a="close">닫기</button>` : ''}</div></article>`;
 }
 function opts(el, first, list) { const v = el.value; el.innerHTML = `<option value="">${first}</option>` + list.map(x => `<option value="${h(x[0])}">${h(x[1])}</option>`).join(''); el.value = list.some(x => x[0] === v) ? v : ''; }
@@ -301,7 +303,7 @@ function drawFiles() {
 const COLS = [['', '사용 안 함'], ['번호', '번호'], ['성명', '성명'], ['학년', '학년'], ['반', '반'], ['과목', '과목'], ['영역', '영역'], ['학기', '학기'], ['내용', '점검할 내용']];
 function mapHtml(f) {
   const t = f.tables.reduce((a, b) => b.rows.length > a.rows.length ? b : a), w = Math.min(20, Math.max(...t.rows.slice(0, 30).map(r => r.length), 1)); f.mt = t; f.mw = w;
-  return `<p><b>열을 지정해 주세요.</b> 각 열이 무엇인지 고르면 이 서식을 바로 점검합니다. ‘점검할 내용’은 꼭 골라 주세요.</p><div class="scroll"><table><thead><tr>${[...Array(w)].map((_, i) => `<th><select data-mc="${i}" aria-label="${i + 1}열">${COLS.map(c => `<option value="${c[0]}">${c[1]}</option>`).join('')}</select></th>`).join('')}</tr></thead><tbody>${t.rows.filter(r => r.some(Boolean)).slice(0, 6).map(r => `<tr>${[...Array(w)].map((_, i) => `<td>${h(String(r[i] ?? '').slice(0, 40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="row" style="margin-top:8px"><button class="pri" data-mg="${f.id}">이대로 점검</button></div>`;
+  return `<p><b>열을 지정해 주세요.</b> 각 열이 무엇인지 고르면 이 서식을 바로 점검합니다. ‘점검할 내용’은 꼭 골라 주세요.</p><div class="scroll"><table><thead><tr>${[...Array(w)].map((_, i) => `<th><select data-mc="${i}" aria-label="${i + 1}열">${COLS.map(c => `<option value="${c[0]}">${c[1]}</option>`).join('')}</select></th>`).join('')}</tr></thead><tbody>${t.rows.filter(r => r.some(Boolean)).slice(0, 6).map(r => `<tr>${[...Array(w)].map((_, i) => `<td>${h(hideId(String(r[i] ?? '')).slice(0, 40))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="row" style="margin-top:8px"><button class="pri" data-mg="${f.id}">이대로 점검</button></div>`;
 }
 $('files').addEventListener('click', e => { const d = e.target.dataset, f = files.find(x => x.id == (d.fm || d.fd || d.mg)); if (!f) return;
   if (d.fd) { files = files.filter(x => x !== f); run(); if (!files.length) draw(); } else if (d.fm) { f.map = !f.map; drawFiles(); }
@@ -415,7 +417,7 @@ $('rep').onclick = () => {
       const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kind(f) === 3 ? 'gap' : 'word']), home = r.parts[r.hope && r.parts.length > 1 ? 1 : 0]; // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
       for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
     }
-    const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : hideNames(s);
+    const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => { s = hideId(s); return !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : one.has(E.squash(s)) ? E.maskName(E.squash(s)) : hideNames(s); };
     saveXlsx(Report.build([...items.values()], [{ name: '점검 목록', head: ['번호', '파일', '셀', '번호(학생)', '성명', '영역', '구분', '해당 표현', '점검 사유', '수정안', '처리'], widths: [6, 20, 12, 10, 9, 14, 14, 34, 48, 36, 8], center: [0, 2, 3, 4, 5, 6, 10], tint: [6, 9], word: 7, rows: list }], hide, fflate), dated('saenggibu_check'));
     toast(items.size ? '나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.' : '엑셀 파일이 아니어서 ‘점검 목록’만 담았습니다. 나이스 엑셀을 올리면 양식 그대로 색칠해 드립니다.', 8000);
   } finally { for (const r of rs) r.text = now.get(r); recheck(); applyBooks(); draw(); }
@@ -442,13 +444,13 @@ function ckState(it) {
   return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : blind === rs.length && blind ? '확인하지 못함' : '걸린 것 없음', cls: n ? 'bad' : blind ? 'chk' : 'ok', n, note: [blind ? 'PDF·그림은 글자수·띄어쓰기를 볼 수 없음' : '', it.type === 'link' && it.value.includes('문맥') ? '자주 나오는 오류만 봅니다. 한 번 읽어 보세요' : ''].filter(Boolean).join(', ') };
 }
 /** 올린 자료에 있는 영역의 항목만 보여 준다 */
-const mustItems = () => Must.ITEMS.filter(it => all().some(r => it.areas ? it.areas.includes(r.area) : r.text));
+const mustItems = () => Must.ITEMS.filter(it => all().some(r => it.areas ? it.areas.includes(r.area) : r.text && !r.person));
 function mustState(it) {
   let n = 0; const who = new Set(); for (const r of all()) { const k = r.findings.filter(f => f.must?.includes(it.id)).length; if (k) { n += k; who.add(E.person(r)); } }
   return { label: n ? `${n.toLocaleString()}건 (${who.size}명)` : '걸린 것 없음', cls: n ? 'bad' : 'ok', n };
 }
 function mustHtml() {
-  if (!cfg.format.must) return ''; const st = mustItems().map(it => [it, mustState(it)]).sort((a, b) => !!b[1].n - !!a[1].n), bad = st.filter(x => x[1].n).length;
+  if (!cfg.format.must || !mustItems().length) return ''; const st = mustItems().map(it => [it, mustState(it)]).sort((a, b) => !!b[1].n - !!a[1].n), bad = st.filter(x => x[1].n).length;
   return `<details class="guide" data-box="must" ${$('ckbox').querySelector('[data-box=must]')?.open === false ? '' : 'open'}><summary>필수 점검표 (${st.length}개 가운데 고칠 항목 ${bad}개)</summary><p class="sub" style="margin-top:8px">올린 자료에서 앱이 점검한 항목입니다. 걸린 것을 위에 모았습니다.</p>${ckFilter?.must ? `<p style="margin-top:8px"><b>‘${h(ckFilter.text)}’</b>에 걸린 것만 보고 있습니다. <button data-ckall>모두 보기</button></p>` : ''}<div class="scroll must" style="margin-top:8px"><table><thead><tr><th>결과</th><th>구분</th><th>점검 내용</th></tr></thead><tbody>${st.map(([it, z]) => `<tr><td>${z.n ? `<button class="st-bad" data-ckf="${it.id}">${z.label} 보기</button>` : `<span class="st-ok">${z.label}</span>`}</td><td>${h(it.zone)}</td><td>${h(it.text)}${it.note ? `<div class="sub">${h(it.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 function drawCkBox() {

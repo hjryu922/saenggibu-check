@@ -1,6 +1,6 @@
 /* 선만으로 칸을 나눌 수 없는 PDF를 글자의 자리로 읽고, 비스듬한 사진을 반듯하게 편다 */
 const Layout = (() => {
-  const HEAD = ['번호', '성명', '이름', '학년도', '학년', '학기', '반', '과목', '영역', '이수시간', '시간', '수업일수', '학급'], TEXT = /특기사항|종합의견|독서활동상황|활동내용|세부능력|수상명/;
+  const HEAD = ['번호', '성명', '이름', '학년도', '학년', '학기', '반', '과목', '영역', '이수시간', '시간', '수업일수', '학급', '성별', '주민등록번호'], TEXT = /특기사항|종합의견|독서활동상황|활동내용|세부능력|수상명|^주소$/;
   const sq = s => s.replace(/\s/g, '');
   const byLine = l => { const o = []; for (const i of [...l].sort((a, b) => a.y - b.y || a.x - b.x)) { const k = o.at(-1); k && Math.abs(k[0].y - i.y) <= i.h * .5 ? k.push(i) : o.push([i]); } o.forEach(k => k.sort((a, b) => a.x - b.x)); return o; };
   const xs = i => [i.x, i.x + i.w];

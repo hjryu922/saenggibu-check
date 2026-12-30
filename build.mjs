@@ -3,7 +3,7 @@ const rd = p => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 const cm = {}; for (const n of ['Adobe-Korea1-UCS2','KSC-EUC-H','KSC-EUC-V','KSCms-UHC-H','KSCms-UHC-V','KSCms-UHC-HW-H','KSCms-UHC-HW-V','UniKS-UCS2-H','UniKS-UCS2-V','UniKS-UTF16-H','UniKS-UTF16-V']) cm[n] = fs.readFileSync(new URL(`node_modules/pdfjs-dist/cmaps/${n}.bcmap`, import.meta.url)).toString('base64');
 const js = ['node_modules/@e965/xlsx/dist/xlsx.full.min.js','node_modules/fflate/umd/index.js','node_modules/pdfjs-dist/legacy/build/pdf.min.js','node_modules/pdfjs-dist/legacy/build/pdf.worker.min.js'].map(rd);
 js.push(rd('node_modules/tesseract.js/dist/tesseract.min.js'));
-js.push('const CMAP_DATA=' + JSON.stringify(cm) + ';', rd('src/context.js'), rd('src/engine.js'), rd('src/rules.js'), rd('src/hwp.js'), rd('src/grid.js'), rd('src/layout.js'), rd('src/checklist.js'), rd('src/must.js'), rd('src/report.js'), rd('src/app.js'));
+js.push('const CMAP_DATA=' + JSON.stringify(cm) + ';', rd('src/context.js'), rd('src/engine.js'), rd('src/rules.js'), rd('src/hwp.js'), rd('src/grid.js'), rd('src/layout.js'), rd('src/checklist.js'), rd('src/must.js'), rd('src/identity.js'), rd('src/report.js'), rd('src/app.js'));
 const safe = js.map(s => s.replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--').replace(/\/\/# sourceMappingURL.*/g, ''));
 const hashes = safe.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ');
 const csp = `default-src 'none'; script-src ${hashes} 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src https://dapi.kakao.com https://www.googleapis.com; form-action 'none'; base-uri 'none'`;
