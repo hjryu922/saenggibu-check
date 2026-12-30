@@ -384,18 +384,19 @@ const Engine = (() => {
       for (const v of SPELL.variants(use)) { const q = v.r.text.slice(v.start, v.end); if (allow.some(w => w.includes(q)) || v.r.findings.some(f => f.start < v.end && f.end > v.start && f.end - f.start < 40)) continue; const at = [...new Set(v.who.filter(r => r !== v.r && person(r) !== person(v.r)).map(r => +r.no).filter(Boolean))].sort((a, b) => a - b).map(n => `${n}번`), same = v.who.includes(v.r);
         v.r.findings.push({ start: v.start, end: v.end, q, sev: 'warn', name: '표기 불일치', msg: `표기 불일치(${same ? '같은 글에 ' : at.length ? `${at.slice(0, 3).join(', ')}${at.length > 3 ? ' 등' : ''}은 ` : ''}‘${v.other}’${same ? '도 있음' : ''}).`, basis: '', alt: v.other, swap: [v.start, v.end, v.other] }); v.r.findings.sort((a, b) => a.start - b.start); } }
     // 따옴표 안의 긴 글(표어, 작품 문구)이 두세 학생에게 똑같은 경우
-    if (cfg.format.duplicate) { const g = new Map(); for (const r of records) if (r.exact && ['자율·자치', '동아리', '진로', '세특', '자유학기', '행동특성'].includes(r.area)) for (const m of r.text.matchAll(/['‘"“]([^'’"”‘“\n]{18,90})['’"”]/g)) { const k = squash(m[1]); (g.get(k) || g.set(k, []).get(k)).push([r, m]); }
+    if (cfg.format.duplicate && cfg.format.dupSentence) { const g = new Map(); for (const r of records) if (r.exact && ['자율·자치', '동아리', '진로', '세특', '자유학기', '행동특성'].includes(r.area)) for (const m of r.text.matchAll(/['‘"“]([^'’"”‘“\n]{18,90})['’"”]/g)) { const k = squash(m[1]); (g.get(k) || g.set(k, []).get(k)).push([r, m]); }
       for (const v of g.values()) { const who = [...new Map(v.map(([r]) => [person(r), r.no])).entries()]; if (who.length < 2 || who.length > 3) continue; for (const [r, m] of v) r.findings.push({ start: m.index, end: m.index + m[0].length, q: m[0], sev: 'warn', name: '같은 문구', msg: `${who.filter(x => x[0] !== person(r)).map(x => `${x[1]}번`).join(', ')}과 문구가 글자까지 같음.`, basis: '', alt: '함께 만든 것인지 확인하고, 아니면 각자 내용으로 고치기' }); } }
-    // 학생 간 같은 문장
+    // 학생 간 같은 내용: 특기사항 전체가 똑같을 때만(희망분야 줄은 빼고 견준다). 설정에서 문장 하나만 같아도 보게 할 수 있다
+    const whole = r => { const a = r.hope ? r.text.indexOf('\n') + 1 : 0, t = r.text.slice(a); return { s: r.hope && !a ? '' : t.trim(), start: a + t.length - t.trimStart().length, end: r.text.trimEnd().length }; };
     if (cfg.format.duplicate) {
       const g = new Map();
-      for (const r of records) if (!['독서', '수상', '자격증', '학적', '봉사', '출결'].includes(r.area)) for (const x of cfg.format.dupWhole ? [{ s: r.text.trim(), start: 0, end: r.text.length }] : sentences(r.text)) {
-        const s = x.s.replace(/[^가-힣0-9a-z]/gi, ''), k = r.area + '|' + s; if (s.length < 25) continue; // 같은 영역끼리만 견준다
+      for (const r of records) if (!['독서', '수상', '자격증', '학적', '봉사', '출결'].includes(r.area)) for (const x of cfg.format.dupSentence ? sentences(r.text) : [whole(r)]) {
+        const s = x.s.replace(cfg.format.dupSentence ? /[^가-힣0-9a-z]/gi : /[(（][^()（）]*[)）]|[^가-힣0-9a-z]/gi, ''), k = r.area + '|' + s; if (s.length < 25) continue; // 같은 영역끼리만 견준다
         g.has(k) ? g.get(k).push([r, x]) : g.set(k, [[r, x]]);
       }
       const many = new Set(records.filter(r => r.no && r.cls).map(r => `${r.hr || r.grade}-${r.cls}`)).size > 1; // 한 반만 올렸으면 번호만 적는다
       const no = r => r.no ? `${r.cls && many ? `${r.hr || r.grade}-${r.cls} ` : ''}${r.no}번` : r.name ? '이름만 있는 학생' : r.where;
-      for (const v of g.values()) { const who = new Map(v.map(([r]) => [person(r), no(r)])), n = who.size; if (n > 1) v.forEach(([r, x]) => { const o = [...who].filter(([k]) => k !== person(r)).map(y => y[1]); r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `같은 영역에 똑같이 적힌 학생이 있습니다: ${o.slice(0, 8).join(', ')}${o.length > 8 ? ` 등 ${o.length}명` : ''}`, basis: '', alt: '이 학생에게서 실제로 관찰한 모습으로 바꾸어 쓰기' }); }); }
+      for (const v of g.values()) { const who = new Map(v.map(([r]) => [person(r), no(r)])), n = who.size; if (n > 1) v.forEach(([r, x]) => { const o = [...who].filter(([k]) => k !== person(r)).map(y => y[1]); r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 내용', msg: `${cfg.format.dupSentence ? '같은 영역에 똑같은 문장이 있는 학생' : '이 영역의 특기사항이 완전히 똑같은 학생'}이 있습니다: ${o.slice(0, 8).join(', ')}${o.length > 8 ? ` 등 ${o.length}명` : ''}`, basis: '', alt: '이 학생에게서 실제로 관찰한 모습으로 바꾸어 쓰기' }); }); }
     }
     return records;
   }

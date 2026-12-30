@@ -39,7 +39,7 @@ const DEFAULTS = (() => {
     level: '중학교',
     limitsByLevel: { '중학교': { values: mid, page: 162 }, '고등학교': { values: high, page: 208 }, '초등학교': { values: elem, page: 150 } },
     limits: { ...mid },
-    format: { ending: true, context: true, spacing: true, special: true, english: true, duplicate: true, dupWhole: false, must: true, commonSum: true, empty: true },
+    format: { ending: true, context: true, spacing: true, special: true, english: true, duplicate: true, dupSentence: false, must: true, commonSum: true, empty: true },
     school: { name: '', identity: [], ban: [], allow: ['AI', 'CEO', 'PD', 'POP', 'CF', 'TV', 'PAPS', 'DNA', 'RNA', 'pH', 'UN', 'CO2', 'SNS', 'PPT', 'UCC', 'CT', 'MRI', 'GDP', 'IT', 'VR', 'AR', '3D', 'LED', 'cm', 'km', 'kg', 'mL'], replace: [], checklist: [] },
     rules,
   };

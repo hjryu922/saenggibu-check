@@ -10,9 +10,9 @@ const Note = (() => {
   const ask = (s, noun) => /(?:하세요|해 주세요)\.?$/.test(s.trim()) ? s.trim().replace(/(?:하세요|해 주세요)\.?$/, '') : brief(s, noun);
   /** o: {kind, fix, near: 빈칸이 걸렸을 때 보여 줄 앞뒤 말, banned: 기재하면 안 되는 표현 규칙인가, noun: 종결어미를 명사형으로 바꾸는 함수, hide} */
   function line(f, o) {
-    const noun = o.noun || (() => ''), hide = o.hide || (s => s), same = f.name === '학생 간 같은 문장', q = f.q.trim() ? `"${hide(cut(f.q.trim(), same ? 24 : 40))}" : ` : o.near ? `"${hide(o.near)}" : ` : '';
+    const noun = o.noun || (() => ''), hide = o.hide || (s => s), same = f.name === '학생 간 같은 내용', q = f.q.trim() ? `"${hide(cut(f.q.trim(), same ? 24 : 40))}" : ` : o.near ? `"${hide(o.near)}" : ` : '';
     let why, to = o.fix || ''; const [a, b] = halves(f.msg);
-    if (same) { why = `${f.msg.split(': ').at(-1)}과 같은 문장이 있음`; to = '한 학생의 문장을 다르게 작성'; }
+    if (same) { const n = f.msg.split(': ').at(-1), one = /문장/.test(f.msg); why = one ? `${n}과 같은 문장이 있음` : `${n}과 특기사항 전체가 똑같음`; to = one ? '한 학생의 문장을 다르게 작성' : '학생마다 다르게 작성'; }
     else if (f.isbn) why = f.name;
     else if (o.banned) { why = `기재할 수 없는 내용(${f.name})`; to = to || '빼거나 다른 말로 고치기'; }
     else if (SAY[f.name] && f.q) why = SAY[f.name];

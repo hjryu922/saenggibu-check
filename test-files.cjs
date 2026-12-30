@@ -10,7 +10,7 @@ t('맞춤법에 맞게 작성하였는가?','link','문맥·맞춤법');
 let r=C.extract({tables:[[['2026학년도 생기부 점검 체크리스트','','',''],['연번','영역','점검 내용','확인'],['1','행동특성 및 종합의견','부정적 표현에 근거가 있는가?','□'],['2','','250자 이상 작성하였는가?','□'],['3','진로활동',"‘진로캠프’ 내용이 포함되어 있는가?",'□']]]});
 a.deepEqual(r.map(x=>[x.area,x.type,x.value]),[['행동특성','manual',''],['행동특성','min','250'],['진로','must','진로캠프']]);
 r=C.extract({lines:['2026학년도 생활기록부 점검 체크리스트','1. 세부능력 및 특기사항','□ 다른 학생의 이름이 들어가지 않았','는가? (예 / 아니오)','□ 같은 문장이 여러 학생에게 쓰이지 않았는가?','2. 독서활동','□ ISBN이 등재된 도서인가?','점검자: 홍길동 (인)'].map(text=>({text}))});
-a.deepEqual(r.map(x=>[x.area,x.value]),[['세특','학생 이름'],['세특','학생 간 같은 문장'],['독서','독서·ISBN']]);a.equal(r[0].text.replace(/\s/g,''),'다른학생의이름이들어가지않았는가?');
+a.deepEqual(r.map(x=>[x.area,x.value]),[['세특','학생 이름'],['세특','학생 간 같은 내용'],['독서','독서·ISBN']]);a.equal(r[0].text.replace(/\s/g,''),'다른학생의이름이들어가지않았는가?');
 const it=C.valid([{text:'x',type:'must',value:'협력',area:'행동특성'},{text:'y',type:'ban',value:'최고',area:''}]),k=(area,text)=>C.check({area,text,exact:true,bytes:9},it).map(f=>f.msg);
 a.equal(k('행동특성','최고의 학생임.').length,2);a.equal(k('독서','최고의 책(가)').length,0);
 console.log('체크리스트 ok');

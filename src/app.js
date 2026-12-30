@@ -420,7 +420,7 @@ $('rep').onclick = () => {
       const part = f => ps.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || home;
       const notes = fs.map(f => { const fix = fixOf(f); return Note.line(f, { kind: kindOf(f), fix: fix && !(fix === f.q) ? fix.trim() : '', near: f.end > f.start && !f.q.trim() ? r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' ').trim() : '', banned: banned.has(f.name), noun: Context.toNoun, hide: hideNames }); });
       // 다른 학생과 같은 문장이 여럿이면 한 줄로 묶는다
-      const dup = fs.map((f, i) => f.name === '학생 간 같은 문장' ? i : -1).filter(i => i >= 0); if (dup.length > 1) { const z = Note.many(dup.map(i => fs[i]), kindOf(fs[dup[0]]), hideNames); dup.forEach(i => notes[i] = z); }
+      const dup = fs.map((f, i) => f.name === '학생 간 같은 내용' ? i : -1).filter(i => i >= 0); if (dup.length > 1) { const z = Note.many(dup.map(i => fs[i]), kindOf(fs[dup[0]]), hideNames); dup.forEach(i => notes[i] = z); }
       if (fixed) notes.push(`[앱에서 고친 글] ${hideNames(now.get(r))}`);
       const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kindOf(f) === 3 ? 'gap' : 'word']); // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
       for (const p of ps) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = mk ? mk[0] : p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.person ? '' : r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => Math.min(2, kindOf(f)))) % 9, marks, note: [...new Set([...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])])].join('\n') }); }
@@ -490,7 +490,7 @@ $('ckpick').onclick = () => $('ckfile').click(); $('ckfile').onchange = e => { c
 $('cktopics').innerHTML = Checklist.TOPICS.map(t => `<option value="${h(t[0])}">`).join('');
 
 /* ---------- 기준 ---------- */
-const FMT = { ending: '명사형 어미 종결', context: '문맥·맞춤법(조사, 오탈자, 되풀이, 앞뒤 호응)', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 문장(같은 영역끼리만)', dupWhole: '같은 문장은 글 전체가 똑같을 때만 표시', must: '필수 점검표에 걸린 것은 모두 ‘수정 필요’로 표시', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };
+const FMT = { ending: '명사형 어미 종결', context: '문맥·맞춤법(조사, 오탈자, 되풀이, 앞뒤 호응)', spacing: '띄어쓰기·문장부호', special: '특수문자·문단 번호·괄호 짝', english: '영문 표기', duplicate: '학생 간 같은 내용(특기사항 전체가 똑같을 때만, 같은 영역끼리)', dupSentence: '문장 하나만 같아도 표시', must: '필수 점검표에 걸린 것은 모두 ‘수정 필요’로 표시', commonSum: '공통과목 1·2 합산 글자수', empty: '미입력' };
 function drawRules() {
   const lv = cfg.limitsByLevel[cfg.level]; $('basis').textContent = `${cfg.version} 기재요령 · ${cfg.level}`; $('level').value = cfg.level; $('lvnote').textContent = `행동특성 ${cfg.limits['행동특성'] || '제한 없음'}${cfg.limits['행동특성'] ? '자' : ''}, 진로 ${cfg.limits['진로'] || '제한 없음'}${cfg.limits['진로'] ? '자' : ''} 등 ${cfg.version} 기재요령 ${lv.page}쪽 기준`;
   $('limnote').innerHTML = `<p class="sub">${cfg.version} ${cfg.level} 기재요령 ${lv.page}쪽 표의 값입니다. 0은 제한 없음입니다. 한글 1자는 3Byte, 영문·숫자·엔터는 1Byte로 셉니다.</p>`;

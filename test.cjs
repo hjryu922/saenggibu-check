@@ -78,8 +78,10 @@ a(E.garbled('\ue001\ue002\ue003\ue004\ue005\ue006\ue007\ue008\ue009\ue010\ue011\
 {const Mu=require('./src/must.js'),C=require('./src/context.js'),run=(rs,o={})=>{const r=rs.map((x,i)=>({no:String(i+1),name:'',cls:'1',grade:'3',subject:'',term:'',file:'f',where:'',exact:true,...x})),d={...D,format:{...D.format,...o}};E.checkAll(r,d);Mu.extra(r,E,d.format,o.level);Mu.mark(r);return r},N=r=>r.findings.map(f=>f.name),has=(area,text,n,x={})=>N(run([{area,text,...x}])[0]).includes(n);
 for(const [w,n] of [['하였다','함'],['있습니다','있음'],['보인다','보임'],['읽는다','읽음'],['돕는다','도움'],['합니다','함'],['만든다','만듦'],['아름답다','아름다움'],['잡는다','잡음'],['좋다','좋음'],['되었다','됨'],['했어요','함'],['문화다','문화임'],['이끈다','이끎'],['안다','']])a.equal(C.toNoun(w),n);
 for(const [w,n] of [['성실함','성실하'],['있음','있'],['도움','돕'],['배움','배우'],['만듦','만들']])a.equal(C.stem(w),n);
-const L='모둠 활동에서 친구들의 의견을 끝까지 듣고 정리하여 발표함.';let q=run([{area:'행동특성',text:L},{area:'행동특성',text:L},{area:'자율·자치',text:L}]);a.deepEqual(q.map(r=>N(r).includes('학생 간 같은 문장')),[true,true,false]);a.equal(q[0].findings.find(f=>f.name==='학생 간 같은 문장').sev,'error');
-q=run([{area:'진로',text:L},{area:'진로',text:L+' 직업을 조사함.'}]);a.equal(q[0].findings.find(f=>f.name==='학생 간 같은 문장').sev,'warn');q=run([{area:'진로',text:L},{area:'진로',text:L+' 직업을 조사함.'}],{dupWhole:true});a(!N(q[0]).includes('학생 간 같은 문장'));
+const L='모둠 활동에서 친구들의 의견을 끝까지 듣고 정리하여 발표함.';let q=run([{area:'행동특성',text:L},{area:'행동특성',text:L},{area:'자율·자치',text:L}]);a.deepEqual(q.map(r=>N(r).includes('학생 간 같은 내용')),[true,true,false]);a.equal(q[0].findings.find(f=>f.name==='학생 간 같은 내용').sev,'error');
+q=run([{area:'진로',text:L},{area:'진로',text:L+' 직업을 조사함.'}],{dupSentence:true});a.equal(q[0].findings.find(f=>f.name==='학생 간 같은 내용').sev,'warn');q=run([{area:'진로',text:L},{area:'진로',text:L+' 직업을 조사함.'}],{});a(!N(q[0]).includes('학생 간 같은 내용'));
+q=run([{area:'진로',hope:true,text:'희망분야: 교사\n'+L},{area:'진로',hope:true,text:'희망분야: 의사\n'+L}]);a(q.every(r=>N(r).includes('학생 간 같은 내용')));a.equal(q[0].findings.find(f=>f.name==='학생 간 같은 내용').q,L);
+q=run([{area:'동아리',text:'(가나다라마바사아자차카타파하클럽 : 방과후학교스포츠클럽)'},{area:'동아리',text:'(가나다라마바사아자차카타파하클럽 : 방과후학교스포츠클럽)'}]);a(!N(q[0]).includes('학생 간 같은 내용'));
 a(!has('세특','수학 학습지를 풀며 개념을 정리함.','사교육'));a(has('세특','수학 학원에서 배움.','사교육'));a(!has('세특','확대회의를 주제로 글을 씀.','대회 참가'));a(has('동아리','체육대회에 참여함.','대회 참가'));
 a(has('자율·자치','학급자치회 회장으로 활동함.','임원 재임기간'));a(!has('자율·자치','학급자치회 회장(2026.03.02.-2026.08.15.)으로 활동함.','임원 재임기간'));a(!has('자율·자치','학급회장 선거에 참여함.','임원 재임기간'));
 a(has('자율·자치','2026.3.2. 발표함.','날짜 형식'));a(!has('자율·자치','2026.03.02. 발표함.','날짜 형식'));a(!has('자율·자치','학급자치회 회장(2026.03.02.-2026.08.15.)으로 활동함.','날짜 형식'));
@@ -133,7 +135,7 @@ const p=En.tableToRecords([['번 호','성 별','주 소'],['1','남','서울특
 {const No=require('./src/note.js'),Cx=require('./src/context.js'),En=require('./src/engine.js'),Rp=require('./src/report.js'),L=(f,o)=>No.line({q:'',msg:'',...f},{noun:Cx.toNoun,...o});
 a.equal(L({q:'친구을',name:'조사 확인',msg:'x'},{kind:1,fix:'친구를'}),'[수정 필요] "친구을" : 조사 오류 → 친구를');
 a.equal(L({q:'TOEIC',name:'공인어학시험',msg:'x'},{kind:1,banned:true}),'[수정 필요] "TOEIC" : 기재할 수 없는 내용(공인어학시험) → 빼거나 다른 말로 고치기');
-a.equal(L({q:'같은 문장임.',name:'학생 간 같은 문장',msg:'같은 영역에 똑같이 적힌 학생이 있습니다: 3번, 5번'},{kind:2}),'[확인 필요] "같은 문장임." : 3번, 5번과 같은 문장이 있음 → 한 학생의 문장을 다르게 작성');
+a.equal(L({q:'같은 문장임.',name:'학생 간 같은 내용',msg:'같은 영역에 똑같은 문장이 있는 학생이 있습니다: 3번, 5번'},{kind:2}),'[확인 필요] "같은 문장임." : 3번, 5번과 같은 문장이 있음 → 한 학생의 문장을 다르게 작성');
 a.equal(L({name:'성별 확인',msg:'성별이 비어 있습니다.'},{kind:1}),'[수정 필요] 성별이 비어 있음 → 내용 입력');a.equal(L({name:'봉사시간 초과',msg:'2026.03.18. 봉사가 모두 9시간입니다. 날짜를 확인하세요.'},{kind:1}),'[수정 필요] 2026.03.18. 봉사가 모두 9시간임 → 날짜를 확인');
 const g=[['국어','1'],['국어','2'],['수학','1']].map(([subject,no])=>({area:'세특',subject,grade:'1',cls:'2',term:'1',no,name:'가나다',text:'글을 씀.'})),x=No.sheet(g,'세부능력 및 특기사항',En.AREA_NAME,Rp.lines);
 a.deepEqual(x.table.rows[4],['','과목','학년','학기','번 호','성  명','세부능력 및 특기사항']);a.deepEqual(x.table.rows.slice(5).map(r=>r[1]),['국어','','수학']);a.equal(x.where.get(g[2]).r,7);a.deepEqual(En.tableToRecords(x.table.rows,'').map(r=>[r.subject,r.no,r.text]),g.map(r=>[r.subject,r.no,r.text]));
