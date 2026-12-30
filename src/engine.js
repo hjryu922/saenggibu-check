@@ -68,6 +68,7 @@ const Engine = (() => {
       const row = raw.map(c => String(c ?? '').replace(/\r\n?/g, '\n').trim());
       if (!row.some(Boolean)) return;
       if (row.includes('/') && row.filter(Boolean).length <= 5 && row.filter(c => /^\d+$/.test(c)).length >= 2) { paged = !!map; return; } // 쪽 번호 줄
+      if (row.filter(Boolean).length === 1 && /^[<〈【].{1,40}[>〉】]$/.test(row.find(Boolean))) return; // ‘< 체육·예술(음악/미술) >’ 같은 갈래 제목
       let h = headerMap(row);
       // 머리글이 두 줄인 서식(창의적 체험활동): 윗줄의 번호·성명과 아랫줄의 영역·특기사항을 합친다
       if (!h) { const ids = {}; row.forEach((c, i) => { const k = ID_COL[squash(c)]; if (k && !(k in ids)) ids[k] = i; }); if (Object.keys(ids).length > 1) { pend = { ids, row }; heads.push(r); return; } }
@@ -383,7 +384,8 @@ const Engine = (() => {
         const s = x.s.replace(/[^가-힣0-9a-z]/gi, ''), k = r.area + '|' + s; if (s.length < 25) continue; // 같은 영역끼리만 견준다
         g.has(k) ? g.get(k).push([r, x]) : g.set(k, [[r, x]]);
       }
-      const no = r => r.no ? `${r.cls ? `${r.hr || r.grade}-${r.cls} ` : ''}${r.no}번` : r.name ? '이름만 있는 학생' : r.where;
+      const many = new Set(records.filter(r => r.no && r.cls).map(r => `${r.hr || r.grade}-${r.cls}`)).size > 1; // 한 반만 올렸으면 번호만 적는다
+      const no = r => r.no ? `${r.cls && many ? `${r.hr || r.grade}-${r.cls} ` : ''}${r.no}번` : r.name ? '이름만 있는 학생' : r.where;
       for (const v of g.values()) { const who = new Map(v.map(([r]) => [person(r), no(r)])), n = who.size; if (n > 1) v.forEach(([r, x]) => { const o = [...who].filter(([k]) => k !== person(r)).map(y => y[1]); r.findings.push({ start: x.start, end: x.end, q: x.s, sev: 'warn', name: '학생 간 같은 문장', msg: `같은 영역에 똑같이 적힌 학생이 있습니다: ${o.slice(0, 8).join(', ')}${o.length > 8 ? ` 등 ${o.length}명` : ''}`, basis: '', alt: '이 학생에게서 실제로 관찰한 모습으로 바꾸어 쓰기' }); }); }
     }
     return records;

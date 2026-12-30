@@ -33,7 +33,13 @@ async function readRows(u8, ext) {
   const wb = ext === 'csv' ? XLSX.read(decode(u8), { type: 'string', raw: true }) : XLSX.read(u8, { type: 'array', codepage: 949, cellStyles: true });
   return wb.SheetNames.filter(n => wb.Sheets[n]?.['!ref']).map(n => { const s = wb.Sheets[n], e = XLSX.utils.decode_range(s['!ref']).e; // 줄·칸 번호가 엑셀과 같도록 A1부터 읽는다
     const rows = XLSX.utils.sheet_to_json({ ...s, '!ref': 'A1:' + XLSX.utils.encode_cell(e) }, { header: 1, raw: false, defval: '', blankrows: true });
-    return { name: n, rows, geo: { merges: s['!merges'] || [], widths: (s['!cols'] || []).map(c => c && (c.width || c.wch)), heights: (s['!rows'] || []).map(r => r?.hpt) } }; });
+    const s2 = strip(rows); if (!s2) return null;
+    return { name: n, rows, geo: { merges: s['!merges'] || [], widths: (s['!cols'] || []).map(c => c && (c.width || c.wch)), heights: (s['!rows'] || []).map(r => r?.hpt) } }; }).filter(Boolean).map(t => { const m = t.rows.cut; if (m) t.geo.merges = t.geo.merges.filter(x => x.s.c < m); return t; });
+}
+/** 이 앱에서 받은 점검표를 다시 올렸을 때: 오른쪽 점검 칸은 지우고, 목록 시트는 건너뛴다(false) */
+function strip(rows) {
+  const q = rows.slice(0, 40).flatMap(r => r.map((c, i) => [E.squash(c), i])); if (q.some(x => x[0] === '점검사유') && q.some(x => x[0] === '해당표현')) return false;
+  const c = q.find(x => x[0] === '점검사유→수정안')?.[1]; if (c) { for (const r of rows) for (let i = c; i < r.length; i++) r[i] = ''; rows.cut = c; } return true;
 }
 function readXmlDoc(u8, ext) {
   const z = fflate.unzipSync(u8, { filter: f => /Contents\/section\d+\.xml$|word\/document\.xml$/.test(f.name) && f.originalSize < 2e8 });
@@ -401,25 +407,26 @@ $('xls').onclick = () => {
   lists.push({ name: '고친 글', head: [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], widths: [...IW, 18, 12, 6, 80, 80, 8], center: [0, 1, 2, 3, 4, 5, 6, 9], rows: rs.filter(r => r.text !== r.orig).map(r => ({ kind: 0, v: [...idCols(r), E.AREA_NAME[r.area], r.subject, past(r) ? when(r) : r.term, r.text, r.orig, E.bytes(r.text)] })) });
   saveXlsx(Report.build([], lists, x => x, fflate), dated('saenggibu_edit_list')); toast('내려받았습니다. ‘확인함’으로 표시한 항목은 뺐습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
 };
-/** 나이스 양식 그대로의 점검표. 원래 글을 기준으로 점검해 색칠한다 */
+/** 나이스 양식 그대로의 점검표. 원래 글을 기준으로 점검해 색칠하고, 오른쪽 칸에 짧은 사유와 수정안을 적는다 */
 $('rep').onclick = () => {
-  const rs = all(), now = new Map(rs.map(r => [r, r.text])), list = [], items = new Map();
+  const rs = all(), now = new Map(rs.map(r => [r, r.text])), items = new Map(), banned = new Set(cfg.rules.filter(r => r.sev === 'error').map(r => r.name)), made = new Map();
   for (const r of rs) r.text = r.orig; recheck(); applyBooks();
   try {
+    // 엑셀이 아닌 자료는 같은 모양의 표를 새로 만들어 담는다
+    const own = r => !!r.tb?.geo && !!r.parts?.length, loose = new Map(); for (const r of rs) if (!own(r)) { const t = Report.NAME[r.area] || (r.person ? '인적사항' : E.AREA_NAME[r.area]), k = r.file + '|' + t; loose.has(k) ? loose.get(k)[1].push(r) : loose.set(k, [t, [r]]); }
+    for (const [t, g] of loose.values()) { const x = Note.sheet(g, t, E.AREA_NAME, Report.lines); x.table.heads = x.heads; for (const [r, p] of x.where) made.set(r, [x.table, p]); }
     for (const r of rs) {
-      const fs = r.findings.filter(f => !r.done.has(fk(f))), kind = kindOf, fixed = now.get(r) !== r.orig;
-      const short = s => s.length > 60 ? s.slice(0, 60) + '…' : s, part = f => r.tb && r.parts?.length ? r.parts.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || r.parts[r.hope && r.parts.length > 1 ? 1 : 0] : null;
-      const notes = fs.map(f => { const k = kind(f), q = f.q.trim() ? `"${hideNames(short(f.q))}" : ` : k === 3 ? `"${hideNames(r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' '))}" : ` : ''; return `[${KIND[k]}] ${q}${f.name}. ${hideNames(f.msg)}${fixOf(f) ? ` → ${fixOf(f)}` : ''}`; });
+      const mk = made.get(r), ps = mk ? [mk[1]] : r.parts, fs = r.findings.filter(f => !r.done.has(fk(f))), fixed = now.get(r) !== r.orig, home = ps[!mk && r.hope && ps.length > 1 ? 1 : 0];
+      const part = f => ps.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || home;
+      const notes = fs.map(f => { const fix = fixOf(f); return Note.line(f, { kind: kindOf(f), fix: fix && !(fix === f.q) ? fix.trim() : '', near: f.end > f.start && !f.q.trim() ? r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' ').trim() : '', banned: banned.has(f.name), noun: Context.toNoun, hide: hideNames }); });
       if (fixed) notes.push(`[앱에서 고친 글] ${hideNames(now.get(r))}`);
-      for (const f of fs) { const p = part(f), w = wordOf(r, f); list.push({ kind: kind(f), marks: w.marks, v: [list.length + 1, r.file, p ? Report.at(p.r, p.c) : r.where, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], KIND[kind(f)], w.q, `${f.need ? '[필수] ' : ''}${f.name}. ${hideNames(f.msg)}`, fixOf(f) || (fixed ? '앱에서 고친 글: ' + hideNames(now.get(r)) : ''), ''] }); }
-      if (!r.tb?.geo || !r.parts?.length) continue;
       const isbn = r.area === '독서' ? (r.books || []).map(b => { const c = cache.get(bkey(b)); return `${b.title} : ${c && ['ok', 'manual'].includes(c.status) ? c.best?.isbn || c.isbn || '확인' : c && c.status !== 'wait' ? ST[c.status][0] : '검색 전'}`; }).join('\n') : undefined;
-      const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kind(f) === 3 ? 'gap' : 'word']), home = r.parts[r.hope && r.parts.length > 1 ? 1 : 0]; // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
-      for (const p of r.parts) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => kind(f))) % 9, marks, note: [...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
+      const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kindOf(f) === 3 ? 'gap' : 'word']); // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
+      for (const p of ps) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = mk ? mk[0] : p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.person ? '' : r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => Math.min(2, kindOf(f)))) % 9, marks, note: [...new Set([...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])])].join('\n'), isbn: p === home || isbn === undefined ? isbn : '' }); }
     }
     const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => { s = hideId(s); return !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : one.has(E.squash(s)) ? E.maskName(E.squash(s)) : hideNames(s); };
-    saveXlsx(Report.build([...items.values()], [{ name: '점검 목록', head: ['번호', '파일', '셀', '번호(학생)', '성명', '영역', '구분', '해당 표현', '점검 사유', '수정안', '처리'], widths: [6, 20, 12, 10, 9, 14, 14, 34, 48, 36, 8], center: [0, 2, 3, 4, 5, 6, 10], tint: [6, 9], word: 7, rows: list }], hide, fflate), dated('saenggibu_check'));
-    toast(items.size ? '나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.' : '엑셀 파일이 아니어서 ‘점검 목록’만 담았습니다. 나이스 엑셀을 올리면 양식 그대로 색칠해 드립니다.', 8000);
+    saveXlsx(Report.build([...items.values()], [], hide, fflate), dated('saenggibu_check'));
+    toast('나이스 양식에 점검 결과를 표시해 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.', 8000);
   } finally { for (const r of rs) r.text = now.get(r); recheck(); applyBooks(); draw(); }
 };
 /** 사진·PDF에서 읽은 결과를 엑셀로. 고쳐 쓴 글이 있으면 고친 글을 담는다 */

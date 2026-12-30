@@ -1,8 +1,7 @@
-/* 점검 결과를 나이스 내려받기 양식 그대로 그려 준다: 본문 색칠, 오른쪽 '점검 사유 → 수정안', '점검 목록' 시트 */
+/* 점검 결과를 나이스 내려받기 양식 그대로 그려 준다: 본문 색칠, 오른쪽 '점검 사유 → 수정안' */
 const Report = (() => {
   const esc = s => String(s ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').slice(0, 32000).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const col = n => (n >= 26 ? col(Math.floor(n / 26) - 1) : '') + String.fromCharCode(65 + n % 26), at = (r, c) => col(c) + (r + 1);
-  const LEGEND = '노란 바탕: 수정 필요  /  주황 바탕: 확인 필요\n보라 굵은 글씨: 해당 표현  /  밑줄: 띄어쓰기 두 칸';
   const NAME = { '출결': '출결상황', '수상': '수상경력', '자율·자치': '창의적체험활동상황', '동아리': '창의적체험활동상황', '진로': '창의적체험활동상황', '봉사': '봉사활동상황', '독서': '과년도 독서활동 상황', '세특': '세부능력 및 특기사항', '행동특성': '행동특성 및 종합의견' };
   /* 서식 번호 */
   const FONT = ['<sz val="10"/><name val="굴림"/>', '<b/><sz val="20"/><name val="굴림"/>', '<sz val="10"/><name val="굴림체"/>', '<sz val="9"/><name val="맑은 고딕"/>', '<b/><sz val="10"/><name val="맑은 고딕"/>', '<sz val="10"/><name val="맑은 고딕"/>'];
@@ -44,7 +43,7 @@ const Report = (() => {
         if (s || (v ?? '') !== '') cs.push(cell(at(i, c), s, hide(String(v ?? '').replace(/\r\n?/g, '\n')), k && !(m && (m.s.r !== i || m.s.c !== c)) ? k.marks : null));
       }
       const L = v => cs.push(cell(at(i, nc), v[1], v[0]));
-      if (i === (ti < 0 ? 0 : ti)) L([LEGEND, ST.note[0]]); else if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); if (book) cs.push(cell(at(i, nc + 1), ST.head, 'ISBN 확인')); }
+      if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); if (book) cs.push(cell(at(i, nc + 1), ST.head, 'ISBN 확인')); }
       else if (hs.has(i) || inT.has(i)) { const s = hs.has(i) ? ST.head : ST.note[fillOf(n?.lv)]; L([n ? n.text.join('\n') : '', s]); if (book) cs.push(cell(at(i, nc + 1), hs.has(i) ? ST.head : ST.note[0], n ? n.isbn.join('\n') : '')); }
       const h0 = t.geo.heights[i], need = n ? Math.min(409, Math.max(lines(n.text.join('\n'), 74) * 12.5 + 6, n.isbn.length ? lines(n.isbn.join('\n'), 48) * 12.5 + 6 : 0)) : 0, h = Math.max(h0 || 0, need);
       if (cs.length || h) rows.push(`<row r="${i + 1}"${h ? ` ht="${h.toFixed(2)}" customHeight="1"` : ''}>${cs.join('')}</row>`);
@@ -69,11 +68,11 @@ const Report = (() => {
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', P = 'http://schemas.openxmlformats.org/', u = lib.strToU8, n = out.length, z = {
       '[Content_Types].xml': `${X}<Types xmlns="${P}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${out.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
       '_rels/.rels': `${X}<Relationships xmlns="${P}package/2006/relationships"><Relationship Id="rId1" Type="${P}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-      'xl/workbook.xml': `${X}<workbook xmlns="${P}spreadsheetml/2006/main" xmlns:r="${P}officeDocument/2006/relationships"><sheets>${names.map((x, i) => `<sheet name="${esc(x)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${lists.map((l, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${k + i}" hidden="1">'${l.name}'!$A$1:$${col(l.head.length - 1)}$${Math.max(2, l.rows.length + 1)}</definedName>`).join('')}</definedNames></workbook>`,
+      'xl/workbook.xml': `${X}<workbook xmlns="${P}spreadsheetml/2006/main" xmlns:r="${P}officeDocument/2006/relationships"><sheets>${names.map((x, i) => `<sheet name="${esc(x)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${lists.length ? `<definedNames>${lists.map((l, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${k + i}" hidden="1">'${l.name}'!$A$1:$${col(l.head.length - 1)}$${Math.max(2, l.rows.length + 1)}</definedName>`).join('')}</definedNames>` : ''}</workbook>`,
       'xl/_rels/workbook.xml.rels': `${X}<Relationships xmlns="${P}package/2006/relationships">${out.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${P}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${n + 1}" Type="${P}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
       'xl/styles.xml': styles() }; out.forEach((s, i) => z[`xl/worksheets/sheet${i + 1}.xml`] = s);
     return lib.zipSync(Object.fromEntries(Object.entries(z).map(([k, v]) => [k, u(v)])), { level: 6 });
   }
-  return { build, at };
+  return { build, at, lines, NAME };
 })();
 if (typeof module !== 'undefined') module.exports = Report;

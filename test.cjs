@@ -123,3 +123,12 @@ row(1,'김가상','남',mk('130304-300001'),A),row(2,'이 예시','여',mk('1307
 const rs=En.tableToRecords(R,'인적사항');rs.forEach(r=>{r.findings=[];r.file='a'});Id.check(rs);const F=n=>rs.filter(r=>r.no===n).map(r=>r.findings.map(f=>f.name));
 a.equal(rs.length,7);a.equal(rs[0].cls,'2');a.deepEqual(F('1'),[['주민등록번호 중복']]);a.deepEqual(F('2'),[['성명 확인']]);a.deepEqual(F('3'),[['성별과 주민등록번호 다름','주소 확인']]);a.deepEqual(F('5')[0],['성별 확인','주민등록번호 확인','주소 확인','번호 확인']);a.deepEqual(F('5')[1],['주소 확인','주민등록번호 중복','번호 확인']);a.deepEqual(F('6'),[['주소 확인','주소 확인']]);a.deepEqual(F('8'),[['주민등록번호 확인','주소 중복','번호 확인']]);
 a.ok(!JSON.stringify(rs.map(r=>[r.findings,r.text])).match(/\d{6}-?[34]\d{6}/));a.equal(Id.mask('가 130304-3123456 9791234567890'),'가 130304-3****** 9791234567890');a.equal(Id.mask('1303043123456',['1303043123456']),'130304-3******');a.equal(En.tableToRecords([H,row(1,'','','','')]).blank,true);}
+// 점검표 오른쪽 칸의 짧은 글, 표가 없는 자료의 나이스 모양 표, 갈래 제목 줄
+{const No=require('./src/note.js'),Cx=require('./src/context.js'),En=require('./src/engine.js'),Rp=require('./src/report.js'),L=(f,o)=>No.line({q:'',msg:'',...f},{noun:Cx.toNoun,...o});
+a.equal(L({q:'친구을',name:'조사 확인',msg:'x'},{kind:1,fix:'친구를'}),'[수정 필요] "친구을" : 조사 오류 → 친구를');
+a.equal(L({q:'TOEIC',name:'공인어학시험',msg:'x'},{kind:1,banned:true}),'[수정 필요] "TOEIC" : 기재할 수 없는 내용(공인어학시험) → 빼거나 다른 말로 고치기');
+a.equal(L({q:'같은 문장임.',name:'학생 간 같은 문장',msg:'같은 영역에 똑같이 적힌 학생이 있습니다: 3번, 5번'},{kind:2}),'[확인 필요] "같은 문장임." : 3번, 5번과 같은 문장이 있음 → 한 학생의 문장을 다르게 작성');
+a.equal(L({name:'성별 확인',msg:'성별이 비어 있습니다.'},{kind:1}),'[수정 필요] 성별이 비어 있음 → 내용 입력');a.equal(L({name:'봉사시간 초과',msg:'2026.03.18. 봉사가 모두 9시간입니다. 날짜를 확인하세요.'},{kind:1}),'[수정 필요] 2026.03.18. 봉사가 모두 9시간임 → 날짜를 확인');
+const g=[['국어','1'],['국어','2'],['수학','1']].map(([subject,no])=>({area:'세특',subject,grade:'1',cls:'2',term:'1',no,name:'가나다',text:'글을 씀.'})),x=No.sheet(g,'세부능력 및 특기사항',En.AREA_NAME,Rp.lines);
+a.deepEqual(x.table.rows[4],['','과목','학년','학기','번 호','성  명','세부능력 및 특기사항']);a.deepEqual(x.table.rows.slice(5).map(r=>r[1]),['국어','','수학']);a.equal(x.where.get(g[2]).r,7);a.deepEqual(En.tableToRecords(x.table.rows,'').map(r=>[r.subject,r.no,r.text]),g.map(r=>[r.subject,r.no,r.text]));
+a.deepEqual(En.tableToRecords([['과목','번호','성명','세부능력 및 특기사항'],['국어','27','','글을 씀.'],['< 체육·예술(음악/미술) >'],['과목','번호','성명','세부능력 및 특기사항'],['음악','2','','노래함.']],'').map(r=>[r.subject,r.no]),[['국어','27'],['음악','2']]);}
