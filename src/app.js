@@ -186,7 +186,7 @@ function build(f) {
 }
 function finish(f) { if (f.ocr) for (const r of f.records) { r.exact = false; r.ocr = true; { const q = E.squash(r.text).replace(/[“”"*‘’'`]/g, ''); r.low = f.poor || f.low.some(x => q.includes(x.replace(/[“”"*‘’'`]/g, ''))); } r.text = r.text.replace(/\)\s*\n/g, ')\u0000').replace(/\n/g, ' ').replace(/\u0000/g, '\n'); } f.records.forEach(r => { r.id = ++seq; r.file = f.name; r.orig = r.text; r.done = new Set(); if (f.area) r.area = f.area; }); f.map = !f.records.length && f.tables.length > 0; }
 const all = () => files.flatMap(f => f.records);
-function recheck() { E.checkAll(all(), cfg); Must.extra(all(), E, cfg.format); if (cfg.format.must) Must.mark(all()); Identity.check(all()); for (const r of all()) { r.findings.push(...Checklist.check(r, cfg.school.checklist)); if (r.low) r.findings.push({ start: 0, end: 0, q: '', sev: 'warn', name: '글자 인식 불확실', msg: '그림이 흐리거나 글자가 작아 제대로 읽지 못했을 수 있습니다. 이 기록은 걸린 것이 없어도 원본을 직접 확인해 주세요.', basis: '' }); r.findings.sort((a, b) => a.start - b.start); } }
+function recheck() { E.checkAll(all(), cfg); Must.extra(all(), E, cfg.format, cfg.level); if (cfg.format.must) Must.mark(all()); Identity.check(all()); for (const r of all()) { r.findings.push(...Checklist.check(r, cfg.school.checklist)); if (r.low) r.findings.push({ start: 0, end: 0, q: '', sev: 'warn', name: '글자 인식 불확실', msg: '그림이 흐리거나 글자가 작아 제대로 읽지 못했을 수 있습니다. 이 기록은 걸린 것이 없어도 원본을 직접 확인해 주세요.', basis: '' }); r.findings.sort((a, b) => a.start - b.start); } }
 
 async function take(list) {
   $('sum').textContent = ''; toast('파일을 읽고 있습니다…'); await new Promise(r => setTimeout(r, 30));
