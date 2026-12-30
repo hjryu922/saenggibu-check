@@ -17,6 +17,6 @@ ISBN 검색에는 각자 발급받은 카카오 REST API 키가 필요합니다(
 **이 저장소에 학생 자료, 카카오 키가 든 파일을 올리지 마세요.**
 
 ## 고치기
-점검 기준은 `src/rules.js`, 필수 점검표는 `src/must.js`에 있습니다. 고칠 때마다 `src/changes.json` 끝에 날짜와 내용을 한 줄 더하면 버전 차수가 올라갑니다. `npm install` → `node test.cjs && node test-files.cjs` → `node build.mjs`를 실행한 뒤 `dist`의 파일을 `index.html`로 복사합니다.
+점검 기준은 `src/rules.js`, 필수 점검표는 `src/must.js`에 있습니다. 수정할 것은 모아 두었다가 ‘n차 업데이트’ 때 한꺼번에 반영하고, `src/changes.json` 끝에 이름·날짜·요약 한 묶음을 더합니다. `npm install` → `node test.cjs && node test-files.cjs` → `node build.mjs`를 실행한 뒤 `dist`의 파일을 `index.html`로 복사합니다.
 
 제작: HJ.RYU
