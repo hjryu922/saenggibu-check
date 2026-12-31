@@ -22,8 +22,9 @@ const Report = (() => {
   }
   const width = s => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x2e7f ? 2 : 1), 0), lines = (s, w) => String(s).split('\n').reduce((n, p) => n + Math.max(1, Math.ceil(width(p) / w)), 0);
   const page = (cols, rows, merges, extra, tail, brk = []) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${extra || ''}<cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>${tail || ''}${merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${brk.length ? `<rowBreaks count="${brk.length}" manualBreakCount="${brk.length}">${brk.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : ''}</worksheet>`;
-  /** t: {rows, geo:{merges, widths, heights}}, heads: 머리글 줄, items: [{parts, kind, marks:[[s,e,k]], note}] */
-  function drawSheet(t, heads, items, hide) {
+  /** t: {rows, geo:{merges, widths, heights}}, heads: 머리글 줄, items: [{parts, kind, marks:[[s,e,k]], note}]
+      only: 일부만 골라 받을 때. 고르지 않은 줄은 글을 비우고 숨겨, 줄 번호는 원본과 같게 둔다 */
+  function drawSheet(t, heads, items, hide, only) {
     const R = t.rows, M = t.geo.merges, W = Math.max(...R.map(r => { let n = r.length; while (n && !String(r[n - 1] ?? '').trim()) n--; return n; }), ...M.map(m => m.e.c + 1)), nc = W + 1;
     const owner = new Map(); for (const m of M) for (let r = m.s.r; r <= m.e.r; r++) for (let c = m.s.c; c <= m.e.c; c++) owner.set(r + ',' + c, m);
     const hs = new Set(heads), first = Math.min(...heads), inT = new Set(); let on = false, last = -1;
@@ -34,23 +35,27 @@ const Report = (() => {
       x.parts.forEach(p => { const k = p.r + ',' + p.c, o = mark.get(k) || { lv: 0, marks: [] }; if (x.kind && (!o.lv || x.kind < o.lv)) o.lv = x.kind; for (const [s, e, kd] of x.marks) { const a = Math.max(s, p.at), b = Math.min(e, p.at + p.len); if (b > a) o.marks.push([p.cs + a - p.at, p.cs + b - p.at, kd]); } mark.set(k, o); });
       const p0 = x.parts[0]; const n = note.get(p0.r) || { lv: 0, text: [] }; if (x.kind && (!n.lv || x.kind < n.lv)) n.lv = x.kind; if (x.note) n.text.push(x.note); note.set(p0.r, n);
     }
+    const top = first + (hs.has(first + 1) ? 1 : 0), seen = new Set(), span = (r, c) => { const m = owner.get(r + ',' + c); return m ? [m.s.r, m.e.r] : [r, r]; };
+    for (const x of items) for (const p of x.parts) { const [a, b] = span(p.r, p.c); for (let i = a; i <= b; i++) seen.add(i); }
+    const off = i => only && i > top && !seen.has(i), gone = (i, m) => { if (!off(i)) return false; if (m) for (let k = m.s.r; k <= m.e.r; k++) if (!off(k)) return false; return true; };
     const fillOf = lv => lv === 1 ? 1 : lv === 2 ? 2 : 0, bodyCols = new Set(items.flatMap(x => x.parts.map(p => p.c))), merges = M.map(m => at(m.s.r, m.s.c) + ':' + at(m.e.r, m.e.c)), rows = [];
     for (let i = 0; i <= Math.max(last, R.length - 1); i++) {
       const cs = [], n = note.get(i), r = R[i] || [];
       for (let c = 0; c < W; c++) {
-        const m = owner.get(i + ',' + c), v = m && (m.s.r !== i || m.s.c !== c) ? '' : r[c], k = mark.get(m ? m.s.r + ',' + m.s.c : i + ',' + c);
+        const m = owner.get(i + ',' + c), v = (m && (m.s.r !== i || m.s.c !== c)) || gone(i, m) ? '' : r[c], k = mark.get(m ? m.s.r + ',' + m.s.c : i + ',' + c);
         let s = 0; if (inT.has(i) && c >= c0 && c <= c1) s = hs.has(i) ? ST.cell : k ? ST.body[fillOf(k.lv)] : bodyCols.has(m ? m.s.c : c) ? ST.body[0] : ST.cell; else if (String(v ?? '').trim()) s = i === ti ? ST.title : /사용자명|^\s*\d{2,4}\s*\./.test(v) ? ST.right : /학년.*반/.test(v) ? ST.left : ST.plain;
         if (s || (v ?? '') !== '') cs.push(cell(at(i, c), s, hide(String(v ?? '').replace(/\r\n?/g, '\n')), k && !(m && (m.s.r !== i || m.s.c !== c)) ? k.marks : null));
       }
       const L = v => cs.push(cell(at(i, nc), v[1], v[0]));
-      if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); }
+      if (off(i)) L(['', ST.note[0]]);
+      else if (hs.has(i) && !hs.has(i - 1)) { L(['점검 사유 → 수정안', ST.head]); }
       else if (!hs.has(i) && inT.has(i)) { const s = hs.has(i) ? ST.head : ST.note[fillOf(n?.lv)]; L([n ? n.text.join('\n') : '', s]); }
       const h0 = t.geo.heights[i], need = n ? Math.min(409, lines(n.text.join('\n'), 76) * 12.5 + 6) : 0, h = Math.max(h0 || 0, need);
-      if (cs.length || h) rows.push(`<row r="${i + 1}"${h ? ` ht="${h.toFixed(2)}" customHeight="1"` : ''}>${cs.join('')}</row>`);
+      if (cs.length || h || off(i)) rows.push(`<row r="${i + 1}"${off(i) ? ' hidden="1"' : ''}${h ? ` ht="${h.toFixed(2)}" customHeight="1"` : ''}>${cs.join('')}</row>`);
     }
     const cols = Array.from({ length: W }, (_, i) => t.geo.widths[i] || 9); cols.push(2, 72);
     // 쪽 번호 줄 다음에서 쪽을 나눈다(나이스와 같게)
-    const foot = R.flatMap((r, i) => r.includes('/') && i < last ? [Math.max(i, ...M.filter(m => m.s.r === i).map(m => m.e.r)) + 1] : []);
+    const foot = only ? [] : R.flatMap((r, i) => r.includes('/') && i < last ? [Math.max(i, ...M.filter(m => m.s.r === i).map(m => m.e.r)) + 1] : []);
     return page(cols, rows, merges, '', '', foot);
   }
   /** 목록 시트. t: {name, head, widths, center: [칸], tint: [처음, 끝], rows: [{v: [...], kind: 0~3, marks: {칸: [[시작, 끝, 종류]]}}]} */
@@ -62,7 +67,7 @@ const Report = (() => {
   /** sheets: [{table, heads, items, area}], lists: drawList 가 받는 목록들 */
   function build(sheets, lists, hide, lib) {
     const names = [], out = [], uniq = n => { n = n.replace(/[\\/?*[\]:]/g, ' ').slice(0, 26).trim() || '자료'; let x = n, i = 2; while (names.some(y => y.toLowerCase() === x.toLowerCase()) || lists.some(l => l.name === x)) x = `${n} (${i++})`; names.push(x); };
-    for (const s of sheets) { uniq(NAME[s.area] || s.table.name || '자료'); out.push(drawSheet(s.table, s.heads, s.items, hide)); }
+    for (const s of sheets) { uniq(NAME[s.area] || s.table.name || '자료'); out.push(drawSheet(s.table, s.heads, s.items, hide, s.only)); }
     const k = out.length; for (const l of lists) { names.push(l.name); out.push(drawList(l)); }
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', P = 'http://schemas.openxmlformats.org/', u = lib.strToU8, n = out.length, z = {
       '[Content_Types].xml': `${X}<Types xmlns="${P}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${out.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
