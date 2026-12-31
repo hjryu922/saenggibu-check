@@ -10,10 +10,10 @@ const Report = (() => {
   const ST = { plain: xf(0, 0, 0, 'center'), left: xf(0, 0, 0, 'left'), right: xf(0, 0, 0, 'right'), title: xf(1, 0, 0, 'center'), cell: xf(0, 0, 1, 'center'), body: [0, 2, 3].map(f => xf(2, f, 1, 'left')), note: [0, 2, 3].map(f => xf(3, f, 1, 'left')), head: xf(4, 4, 1, 'center'), item: [0, 2, 3].map(f => xf(5, f, 1, 'left')), kind: [0, 2, 3].map(f => xf(5, f, 1, 'center')) };
   const styles = () => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="${FONT.length}">${FONT.map(f => `<font>${f}<charset val="129"/></font>`).join('')}</fonts><fills count="${FILL.length}">${FILL.map((c, i) => c ? `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>` : `<fill><patternFill patternType="${i ? 'gray125' : 'none'}"/></fill>`).join('')}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${['left', 'right', 'top', 'bottom'].map(x => `<${x} style="thin"><color auto="1"/></${x}>`).join('')}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${XF.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${XF.map(k => { const [f, l, b, h, v] = k.split(','); return `<xf numFmtId="0" fontId="${f}" fillId="${l}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="${v}" wrapText="1"/></xf>`; }).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const run = (t, p) => t ? `<r><rPr>${p}</rPr><t xml:space="preserve">${esc(t)}</t></r>` : '';
-  /** marks: [시작, 끝, 'word'|'gap'] */
+  /** marks: [시작, 끝, 'err' 빨강|'chk' 주황|'gap' 주황 밑줄]. 겹치면 빨강이 먼저 */
   function rich(t, marks, font = '굴림체') {
     const cut = [...new Set([0, t.length, ...marks.flatMap(m => [m[0], m[1]])])].filter(x => x >= 0 && x <= t.length).sort((a, b) => a - b);
-    return cut.slice(1).map((e, i) => { const s = cut[i], on = k => marks.some(m => m[2] === k && m[0] <= s && m[1] >= e); return run(t.slice(s, e), `<rFont val="${font}"/><charset val="129"/>${on('word') ? '<b/><color rgb="FF7030A0"/>' : ''}<sz val="10"/>${on('gap') ? '<u/>' : ''}`); }).join('');
+    return cut.slice(1).map((e, i) => { const s = cut[i], on = k => marks.some(m => m[2] === k && m[0] <= s && m[1] >= e); return run(t.slice(s, e), `<rFont val="${font}"/><charset val="129"/>${on('err') ? '<b/><color rgb="FFE00000"/>' : on('chk') || on('gap') ? '<b/><color rgb="FFE36C09"/>' : ''}<sz val="10"/>${on('gap') ? '<u/>' : ''}`); }).join('');
   }
   function cell(ref, s, v, marks, font) {
     if (v === undefined || v === null || v === '') return `<c r="${ref}" s="${s}"/>`;
@@ -53,10 +53,10 @@ const Report = (() => {
     const foot = R.flatMap((r, i) => r.includes('/') && i < last ? [Math.max(i, ...M.filter(m => m.s.r === i).map(m => m.e.r)) + 1] : []);
     return page(cols, rows, merges, '', '', foot);
   }
-  /** 목록 시트. t: {name, head, widths, center: [칸], tint: [처음, 끝], word: 해당 표현 칸, rows: [{v: [...], kind: 0~3, marks: [[시작, 끝, 'word'|'gap']]}]} */
+  /** 목록 시트. t: {name, head, widths, center: [칸], tint: [처음, 끝], rows: [{v: [...], kind: 0~3, marks: {칸: [[시작, 끝, 종류]]}}]} */
   function drawList(t) {
     const W = t.widths, last = col(t.head.length - 1), [a, b] = t.tint || [0, -1], mid = new Set(t.center || []);
-    const rows = [`<row r="1" ht="24" customHeight="1">${t.head.map((x, i) => cell(at(0, i), ST.head, x)).join('')}</row>`, ...t.rows.map((x, i) => { const h = Math.min(409, Math.max(30, ...x.v.map((s, c) => lines(s ?? '', W[c] - 1) * 14 + 4))), f = x.kind === 1 || x.kind === 2 ? x.kind : 0; return `<row r="${i + 2}" ht="${h}" customHeight="1">${x.v.map((s, c) => cell(at(i + 1, c), (mid.has(c) ? ST.kind : ST.item)[c >= a && c <= b ? f : 0], s, c === t.word ? x.marks : null, '맑은 고딕')).join('')}</row>`; })];
+    const rows = [`<row r="1" ht="24" customHeight="1">${t.head.map((x, i) => cell(at(0, i), ST.head, x)).join('')}</row>`, ...t.rows.map((x, i) => { const h = Math.min(409, Math.max(30, ...x.v.map((s, c) => lines(s ?? '', W[c] - 1) * 14 + 4))), f = x.kind === 1 || x.kind === 2 ? x.kind : 0; return `<row r="${i + 2}" ht="${h}" customHeight="1">${x.v.map((s, c) => cell(at(i + 1, c), (mid.has(c) ? ST.kind : ST.item)[c >= a && c <= b ? f : 0], s, x.marks?.[c], '맑은 고딕')).join('')}</row>`; })];
     return page(W, rows, [], '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>', `<autoFilter ref="A1:${last}${Math.max(2, t.rows.length + 1)}"/>`);
   }
   /** sheets: [{table, heads, items, area}], lists: drawList 가 받는 목록들 */

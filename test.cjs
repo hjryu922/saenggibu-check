@@ -41,8 +41,8 @@ const vh=['번 호','성  명','학 년','일자 또는 기간','장소 또는 �
 const at=E.tableToRecords([['학교생활기록부 출결상황'],['번 호','성  명','학 년','수업일수','결 석','','','지 각','','','특기사항'],['','','','','질병','미인정','기타','질병','미인정','기타',''],['1','가나다','3','191','2','0','0','0','0','0','개근'],['2','라마바','3','191','0','0','1','0','0','0',''],['3','사아자','3','191','0','0','0','0','0','0','개근']]);E.checkAll(at,D);a.deepEqual(at.map(x=>x.findings.map(f=>f.sev).join()),['error','warn','']);
 a(chk('세특','규칙을 지키도록 지도함.').includes('교사 입장의 서술'));a(chk('세특','생각을 논리적으로 설명 함.').includes('띄어쓰기'));a(!chk('세특','노력을 함.').includes('띄어쓰기'));a(chk('세특','리더쉽을 발휘함.').includes('외래어 표기'));}
 console.log('ok');
-{const R=require('./src/report.js'),lib={strToU8:x=>x,zipSync:x=>x},z=R.build([],[{name:'목록',head:['구분','표현'],widths:[10,20],tint:[0,1],word:1,rows:[{kind:1,marks:[[0,2,'word']],v:['확인 필요'.normalize('NFD'),'개근']}]}],x=>x,lib),x=z['xl/worksheets/sheet1.xml'];
-require('assert')(x.includes('확인 필요')&&!/[\u1100-\u11ff]/.test(x)&&x.includes('FF7030A0'));}
+{const R=require('./src/report.js'),lib={strToU8:x=>x,zipSync:x=>x},z=R.build([],[{name:'목록',head:['구분','표현'],widths:[10,20],tint:[0,0],rows:[{kind:1,marks:{1:[[0,2,'err'],[1,3,'chk'],[3,5,'gap']]},v:['확인 필요'.normalize('NFD'),'개근함  끝']}]}],x=>x,lib),x=z['xl/worksheets/sheet1.xml'];
+require('assert')(x.includes('확인 필요')&&!/[\u1100-\u11ff]/.test(x)&&/<b\/><color rgb="FFE00000"\/><sz val="10"\/><\/rPr><t xml:space="preserve">근</.test(x)&&/FFE36C09"\/><sz val="10"\/><\/rPr><t xml:space="preserve">함</.test(x)&&/FFE36C09"\/><sz val="10"\/><u\/><\/rPr><t xml:space="preserve">  </.test(x));}
 {const f=t=>E.checkAll([{grade:'1',cls:'1',no:'1',name:'홍길동',area:'행동특성',text:t,exact:true,subject:''}],D)[0].findings,has=(t,n,fix)=>{const x=f(t).find(y=>y.name===n);a(x,t+' '+n);if(fix)a.equal(x.fix,fix,t);};
 has('친구을 배려하며 학급 일을 도움.','조사 확인','친구를');has('학생가 스스로 참여함.','조사 확인','학생이');has('교실으로 이동하여 정리함.','조사 확인','교실로');has('선생님와 대화함.','조사 확인','선생님과');
 has('맡은 역활을 다함.','맞춤법','역할을');has('모범이 되서 칭찬을 받음.','맞춤법','돼서');has('포기하지 안고 노력함.','맞춤법','포기하지 않고');has('스스로 할수 있음을 보임.','맞춤법');

@@ -386,22 +386,38 @@ const idCols = r => [r.hr || r.grade, r.cls, r.no, $('mask').checked ? E.maskNam
 /* 내려받는 모든 엑셀이 같은 색을 쓴다: 1 수정 필요(노랑), 2 확인 필요(주황), 3 띄어쓰기 두 칸(밑줄) */
 const KIND = ['', '수정 필요', '확인 필요', '띄어쓰기 두 칸'], kindOf = f => f.name === '띄어쓰기 중복' ? 3 : f.sev === 'error' ? 1 : 2;
 const fixOf = f => f.sug?.[0] ? cite(f.sug[0]) : f.name === '띄어쓰기 중복' ? '한 칸으로 수정' : f.alt || f.fix || '';
-/** 목록에 적을 해당 표현과 강조할 자리 */
-function wordOf(r, f) {
-  if (f.q.trim()) { const q = hideNames(f.q); return { q, marks: [[0, q.length, 'word']] }; }
-  if (f.end <= f.start) return { q: '', marks: [] };
-  const a = hideNames(r.text.slice(Math.max(0, f.start - 6), f.start)), b = r.text.slice(f.start, f.end), q = a + b + hideNames(r.text.slice(f.end, f.end + 6)); return { q, marks: [[a.length, a.length + b.length, 'gap']] };
+const INK = ['', 'err', 'chk', 'gap'], inks = fs => fs.filter(f => f.end > f.start).map(f => [f.start, f.end, INK[kindOf(f)]]);
+/** 기록 하나의 지적을 짧은 글로: [수정 필요] "표현" : 까닭 → 고칠 말 */
+function notesOf(r, fs) {
+  const banned = new Set(cfg.rules.filter(x => x.sev === 'error').map(x => x.name));
+  const notes = fs.map(f => { const fix = fixOf(f); return Note.line(f, { kind: kindOf(f), fix: fix && !(fix === f.q) ? fix.trim() : '', near: f.end > f.start && !f.q.trim() ? r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' ').trim() : '', banned: banned.has(f.name), noun: Context.toNoun, hide: hideNames }); });
+  // 다른 학생과 같은 문장이 여럿이면 한 줄로 묶는다
+  const dup = fs.map((f, i) => f.name === '학생 간 같은 내용' ? i : -1).filter(i => i >= 0); if (dup.length > 1) { const z = Note.many(dup.map(i => fs[i]), kindOf(fs[dup[0]]), hideNames); dup.forEach(i => notes[i] = z); }
+  return notes;
+}
+/** 원본 파일에서의 자리: 시트가 여럿이면 시트 이름과 함께 칸 이름(F11)으로 */
+function spot(r) {
+  if (!r.tb?.geo || !r.parts?.length) return r.where; const f = files.find(x => x.tables?.includes(r.tb));
+  return (f?.tables.length > 1 ? `${r.tb.name}\n` : '') + [...new Set(r.parts.map(p => Report.at(p.r, p.c)))].join(', ');
+}
+/** 수정할 항목: 학생 글 하나에 한 줄. 전체 글에서 고칠 글자만 굵은 색 글자로 보인다 */
+function editList(rs) {
+  const rows = []; for (const r of rs) {
+    const fs = r.findings.filter(f => !r.done.has(fk(f))).sort((a, b) => a.start - b.start || a.end - b.end); if (!fs.length) continue;
+    const notes = [...new Set(notesOf(r, fs))].map((x, i, l) => l.length > 1 ? `${i + 1}. ${x}` : x), n = fs.filter(f => kindOf(f) === 1).length, m = fs.length - n, text = hideNames(r.text), note = notes.join('\n'), tags = [];
+    for (const z of note.matchAll(/^(?:\d+\. )?(\[(수정|확인) 필요\])/gm)) { const e = z.index + z[0].length; tags.push([e - z[1].length, e, z[2] === '수정' ? 'err' : 'chk']); }
+    rows.push({ kind: n ? 1 : 2, marks: { 9: text.length === r.text.length ? inks(fs) : [], 10: tags }, v: [...idCols(r), when(r), E.AREA_NAME[r.area], r.subject, spot(r), [n && `수정 ${n}곳`, m && `확인 ${m}곳`].filter(Boolean).join('\n'), text.trim() ? text : '(비어 있음)', note, r.file, [...new Set(fs.map(f => f.basis).filter(Boolean))].join('\n')] });
+  }
+  return { name: '수정할 항목', head: [...ID, '학기', '영역', '과목', '원본 위치', '고칠 곳', '전체 글 (빨강: 수정 필요, 주황: 확인 필요, 밑줄: 띄어쓰기)', '고칠 내용', '파일', '근거'], widths: [...IW, 8, 14, 11, 12, 10, 80, 60, 18, 30], center: [0, 1, 2, 3, 4, 5, 6, 7, 8], tint: [8, 8], rows };
 }
 /* 파일 이름은 영문으로: 맥에서 받은 한글 이름은 다른 기기에서 자음·모음이 풀려 보인다 */
 const dated = n => { const d = new Date(), z = x => String(x).padStart(2, '0'); return `${n}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.xlsx`; };
 function saveXlsx(u8, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 function bookRows() {
-  const o = []; for (const r of all()) for (const f of r.findings) if (f.isbn && !r.done.has(fk(f))) { const [s, ...more] = f.sug; o.push({ kind: kindOf(f), marks: [[0, f.q.length, 'word']], v: [...idCols(r), r.subject, KIND[kindOf(f)], f.name, f.q, s ? cite(s) : '', s?.title, s?.author, s?.publisher, s?.isbn, more.map(cite).join(' / '), f.msg, r.file, r.where] }); } return o; }
-const bookList = () => ({ name: '도서 수정', head: [...ID, '과목', '구분', '결과', '지금 적힌 책', '바꿀 표기(확인 후 사용)', '원래 도서명', '원래 저자', '출판사', 'ISBN', '비슷한 다른 책', '설명', '파일', '위치'], widths: [...IW, 12, 11, 12, 34, 34, 28, 18, 14, 16, 34, 44, 18, 12], center: [0, 1, 2, 3, 4, 5, 6], tint: [5, 8], word: 7, rows: bookRows() });
+  const o = []; for (const r of all()) for (const f of r.findings) if (f.isbn && !r.done.has(fk(f))) { const [s, ...more] = f.sug; o.push({ kind: kindOf(f), marks: { 8: [[0, f.q.length, INK[kindOf(f)]]] }, v: [...idCols(r), when(r), r.subject, KIND[kindOf(f)], f.name, f.q, s ? cite(s) : '', s?.title, s?.author, s?.publisher, s?.isbn, more.map(cite).join(' / '), f.msg, r.file, r.where] }); } return o; }
+const bookList = () => ({ name: '도서 수정', head: [...ID, '학기', '과목', '구분', '결과', '지금 적힌 책', '바꿀 표기(확인 후 사용)', '원래 도서명', '원래 저자', '출판사', 'ISBN', '비슷한 다른 책', '설명', '파일', '위치'], widths: [...IW, 8, 12, 11, 12, 34, 34, 28, 18, 14, 16, 34, 44, 18, 12], center: [0, 1, 2, 3, 4, 5, 6, 7], tint: [6, 9], rows: bookRows() });
 $('xls').onclick = () => {
-  const rs = all(), rows = [], lists = [];
-  for (const r of rs) for (const f of r.findings) if (!r.done.has(fk(f))) { const k = kindOf(f), w = wordOf(r, f); rows.push({ kind: k, marks: w.marks, v: [...idCols(r), E.AREA_NAME[r.area], r.subject, KIND[k], f.name, w.q, fixOf(f), (f.need ? '[필수] ' : '') + hideNames(f.msg), f.basis, r.file, r.where] }); }
-  lists.push({ name: '수정할 항목', head: [...ID, '영역', '과목', '구분', '점검 항목', '고칠 부분', '이렇게 바꾸기', '설명', '근거', '파일', '위치'], widths: [...IW, 18, 12, 14, 16, 36, 34, 48, 26, 18, 12], center: [0, 1, 2, 3, 4, 5, 6, 7], tint: [6, 9], word: 8, rows }, bookList());
+  const rs = all(), lists = [editList(rs), bookList()];
   if (cfg.format.must) lists.push({ name: '필수 점검표', head: ['구분', '점검 내용', '결과'], widths: [16, 80, 26], center: [0, 2], tint: [2, 2], rows: mustItems().map(it => { const z = mustState(it); return { kind: z.n ? 1 : 0, v: [it.zone, it.text, z.label] }; }) });
   if (cfg.school.checklist.length) lists.push({ name: '학교 체크리스트', head: ['항목', '영역', '점검 방법', '기준', '결과', '직접 확인함'], widths: [60, 22, 18, 24, 34, 12], center: [1, 2, 5], tint: [4, 4], rows: ckItems().map(it => { const z = ckState(it); return { kind: z.cls === 'bad' ? 1 : z.cls === 'chk' ? 2 : 0, v: [it.text, it.area ? E.AREA_NAME[it.area] : '전체', Checklist.TYPES[it.type], it.value, z.label + (z.note ? ` (${z.note})` : ''), it.type === 'manual' && ckDone.has(it.id) ? 'O' : ''] }; }) });
   lists.push({ name: '고친 글', head: [...ID, '영역', '과목', '학기', '고친 글(나이스에 붙여넣기)', '원래 글', 'Byte'], widths: [...IW, 18, 12, 6, 80, 80, 8], center: [0, 1, 2, 3, 4, 5, 6, 9], rows: rs.filter(r => r.text !== r.orig).map(r => ({ kind: 0, v: [...idCols(r), E.AREA_NAME[r.area], r.subject, past(r) ? when(r) : r.term, r.text, r.orig, E.bytes(r.text)] })) });
@@ -409,7 +425,7 @@ $('xls').onclick = () => {
 };
 /** 나이스 양식 그대로의 점검표. 원래 글을 기준으로 점검해 색칠하고, 오른쪽 칸에 짧은 사유와 수정안을 적는다 */
 $('rep').onclick = () => {
-  const rs = all(), now = new Map(rs.map(r => [r, r.text])), items = new Map(), banned = new Set(cfg.rules.filter(r => r.sev === 'error').map(r => r.name)), made = new Map();
+  const rs = all(), now = new Map(rs.map(r => [r, r.text])), items = new Map(), made = new Map();
   for (const r of rs) r.text = r.orig; recheck(); applyBooks();
   try {
     // 엑셀이 아닌 자료는 같은 모양의 표를 새로 만들어 담는다
@@ -418,11 +434,9 @@ $('rep').onclick = () => {
     for (const r of rs) {
       const mk = made.get(r), ps = mk ? [mk[1]] : r.parts, fs = r.findings.filter(f => !r.done.has(fk(f))), fixed = now.get(r) !== r.orig, home = ps[!mk && r.hope && ps.length > 1 ? 1 : 0];
       const part = f => ps.find(p => f.end > f.start && f.start < p.at + p.len && f.end > p.at) || home;
-      const notes = fs.map(f => { const fix = fixOf(f); return Note.line(f, { kind: kindOf(f), fix: fix && !(fix === f.q) ? fix.trim() : '', near: f.end > f.start && !f.q.trim() ? r.text.slice(Math.max(0, f.start - 6), f.end + 6).replace(/\n/g, ' ').trim() : '', banned: banned.has(f.name), noun: Context.toNoun, hide: hideNames }); });
-      // 다른 학생과 같은 문장이 여럿이면 한 줄로 묶는다
-      const dup = fs.map((f, i) => f.name === '학생 간 같은 내용' ? i : -1).filter(i => i >= 0); if (dup.length > 1) { const z = Note.many(dup.map(i => fs[i]), kindOf(fs[dup[0]]), hideNames); dup.forEach(i => notes[i] = z); }
+      const notes = notesOf(r, fs);
       if (fixed) notes.push(`[앱에서 고친 글] ${hideNames(now.get(r))}`);
-      const marks = fs.filter(f => f.end > f.start).map(f => [f.start, f.end, kindOf(f) === 3 ? 'gap' : 'word']); // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
+      const marks = inks(fs); // 쪽이 나뉜 글은 걸린 쪽에만 색칠한다
       for (const p of ps) { const mine = fs.map((f, i) => [f, notes[i]]).filter(([f]) => part(f) === p), tb = mk ? mk[0] : p.tb || r.tb; if (!items.has(tb)) items.set(tb, { table: tb, heads: tb.heads, area: r.person ? '' : r.area, items: [] }); items.get(tb).items.push({ parts: [p], kind: Math.min(9, ...mine.map(([f]) => Math.min(2, kindOf(f)))) % 9, marks, note: [...new Set([...mine.map(x => x[1]), ...(p === home ? notes.slice(fs.length) : [])])].join('\n') }); }
     }
     const one = new Set(rs.map(r => r.name).filter(Boolean)), hide = s => { s = hideId(s); return !$('mask').checked ? s : one.has(s.trim()) ? E.maskName(s.trim()) : one.has(E.squash(s)) ? E.maskName(E.squash(s)) : hideNames(s); };
@@ -432,7 +446,7 @@ $('rep').onclick = () => {
 };
 /** 사진·PDF에서 읽은 결과를 엑셀로. 고쳐 쓴 글이 있으면 고친 글을 담는다 */
 function saveConverted(f) {
-  const rows = f.records.map(r => ({ kind: r.low ? 2 : 0, marks: [], v: [r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], r.subject, r.term, r.text, r.low ? '글자 인식 불확실: 원본 확인' : '', r.where] }));
+  const rows = f.records.map(r => ({ kind: r.low ? 2 : 0, v: [r.grade, r.cls, r.no, $('mask').checked ? E.maskName(r.name) : r.name, E.AREA_NAME[r.area], r.subject, r.term, r.text, r.low ? '글자 인식 불확실: 원본 확인' : '', r.where] }));
   saveXlsx(Report.build([], [{ name: '변환한 자료', head: ['학년', '반', '번호', '성명', '영역', '과목', '학기', '특기사항', '비고', '위치'], widths: [6, 6, 6, 10, 20, 12, 6, 90, 26, 14], center: [0, 1, 2, 3, 4, 5, 6], tint: [8, 8], rows }], x => x, fflate), dated('saenggibu_converted')); toast('읽은 결과를 엑셀로 내려받았습니다. 학생 자료이니 다 쓴 뒤 지워 주세요.');
 }
 $('files').addEventListener('click', e => { const f = files.find(x => x.id == e.target.dataset.conv); if (f) saveConverted(f); });
